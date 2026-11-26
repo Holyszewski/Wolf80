@@ -63,6 +63,8 @@ export class Pmi80 {
     this.resetHeld = false;
     this.display = new MuxDisplay(PMI80_DIGITS);
     this.k3 = new EdgeRecorder(0, 0); // tape output MG OUT, the virtual amplifier's input
+    this.tape = null;                 // a recording played into MG IN (playTape)
+    this.tapeStart = 0;
     this.cpu = new I8080({
       read: a => this.busRead(a),
       write: (a, v) => { this.bus = v; this.write(a, v); },
@@ -156,8 +158,18 @@ export class Pmi80 {
       const m = PMI80_MATRIX[k];
       if (m && m[0] === column) v &= ~(1 << m[1]);
     }
+    // a recording played into MG IN: 1 while the burst is on, 0 in silence and after its end
+    if (this.tape) v = (v & 0x7f) | (this.tape.level(this.cpu.cycles - this.tapeStart) << 7);
     return v;
   }
+
+  // Plays a recording into MG IN from now on, as the Play key of a tape recorder; `tape` is a
+  // Pmi80TapeInput (pmi80-tape.js) or anything with level(states). null takes it out.
+  playTape(tape) {
+    this.tape = tape;
+    this.tapeStart = this.cpu.cycles;
+  }
+
 
   updateDisplay() {
     const pa = this.ppi.outputA();

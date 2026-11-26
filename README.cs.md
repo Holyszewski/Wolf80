@@ -67,7 +67,8 @@ Wolf80 jsem vyrobil, aby:
 - 🔍 **Ladění**: registry, porty 8255, disassembler od PC a hexadecimální pohled na celý adresní
   prostor. Úpravy paměti a registrů, body přerušení a editor s assemblerem se chystají.
 - 💾 **Nahrání a export**: Intel HEX, BIN a hex text do paměti; ven HEX a BIN a u PMI-80 i
-  nahrávka pro magnetofon ve WAV, kterou lze přehrát do skutečné desky.
+  nahrávka pro magnetofon ve WAV, kterou lze přehrát do skutečné desky. Nahrávku WAV lze naopak
+  načíst zpět do paměti.
 - 🔌 **I pro skutečné desky**: každý program ve složkách [`programs/`](programs/) a
   [`extras/`](extras/) má vedle sebe soubor Intel HEX a seznam bajtů k ručnímu zadání.
 - ⌨️ **Myš, dotyk nebo klávesnice počítače**; funguje i na telefonu.

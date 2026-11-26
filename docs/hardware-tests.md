@@ -120,6 +120,14 @@ Needs a board with the **factory** monitor (PMI-80 C has no tape commands), a ca
 3. Expected: after about 22 s the monitor shows its end message; `M 1C00 =` shows `3E`, then `23`, `D3` … as written; `EX 1C00 =` runs the program.
 4. If nothing happens or the data are wrong: note the player and its volume, try a louder output (the book: the original input needs about 3 V RMS, a headphone output gives much less) or an amplifier, and whether the display changes during playback.
 
+## PMI-80 with the factory monitor: a real SAVE recorded and loaded in the emulator
+
+Optional, the other way round. Needs a board with the factory monitor and a way to record K3 pin 3 (MG OUT, pin 2 GND) into a PC's line input, or onto a tape that is then recorded into a PC (the output gives about 100 mV RMS, so a line input, not a microphone input at full gain). Decides whether the emulator's detector reads a real recording.
+
+1. On the board: write a few bytes at 1C00 (as in the test above), then `S 1C00 = 00 =` and any key; record the whole SAVE as a WAV (mono or stereo, 44.1 kHz).
+2. In the emulator: Memory, address 1C00, Load file with the recording.
+3. Expected: the message names block 00 and the bytes at 1C00 are as written on the board. If not: send the recording; it shows the real signal shape.
+
 ## Savia-84
 
 Settled on the maintainer's board (2026-10-24, USER): a **2 MHz crystal without the divider** (the 7474 left out as Nostalcomp describes, so the CPU runs at 2 MHz), the **7400 fitted** (the book's decoder), a Soviet equivalent of the 2716 as the EPROM, nine digits, the digit 9 without its tail (the factory ROM), `Ad 0400 dA` to 0488 reads **7E** (the stale data bus: block 1 does not select the EPROM, so the upper half of the 2716 cannot be reached), and the RAM after power on (FFh with some noise at 1800). See [savia84.md](savia84.md).

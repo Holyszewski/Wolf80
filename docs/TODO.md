@@ -43,7 +43,7 @@ A living list of things to look into or implement. Done items are removed or mov
 ## Sound and tape
 
 - **Export of the K3 output (MG OUT) as an audio file**, requested by the maintainer on 2026-10-18. *The tape recording is done (2026-10-24): Export WAV (tape) in Memory: load and export writes a range as the factory SAVE records it, see `docs/pmi80.md`.* Still open: a recording of what the virtual amplifier plays (any program's sound), and MP3 maybe later.
-- **Loading an audio file into MG IN (PC7)**: playing a WAV (maybe MP3) recording into the emulator, so the monitor's L command loads programs from real tape recordings. Needs a model of the input shaper (transistors T2, T3) and a threshold.
+- **Loading an audio file into MG IN (PC7)**: playing a WAV (maybe MP3) recording into the emulator, so the monitor's L command loads programs from real tape recordings. *Done for WAV (2026-11-26): Load file in Memory reads a .wav without a monitor and writes its blocks from the given address, with a detector in place of T2 and T3 (`docs/pmi80.md`); playing into MG IN for the monitor's L exists in the board (`Pmi80.playTape`) and the tests, not in the UI.* Still open: MP3 and other formats (the browser's `decodeAudioData` could read them) and a check with a recording of a real board (`docs/hardware-tests.md`).
 
 ## Games from other trainers
 

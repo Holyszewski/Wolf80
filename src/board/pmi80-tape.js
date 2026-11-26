@@ -6,6 +6,9 @@
 // loaded there with the factory LOAD command (038Ch). The signal is computed here, state by
 // state, from the monitor's code; it does not need the monitor in the emulator (tests check it
 // against the factory SAVE and LOAD). See docs/pmi80.md (Tape) for the format.
+//
+// The other way round, a recording (WAV) played into MG IN of the emulated board: parseWav and
+// Pmi80TapeInput, which Pmi80.playTape() reads on PC7.
 
 import { PMI80_CLOCK_HZ } from './pmi80.js';
 
@@ -115,6 +118,148 @@ export function pmi80TapeWav(blocks, { clockHz = PMI80_CLOCK_HZ, sampleRate = PM
     at += tapeSamples(s, pcm, at, clockHz, sampleRate, amplitude);
   });
   return { wav: wavFile(pcm, sampleRate), seconds: total / sampleRate };
+}
+
+// A WAV file as mono samples from -1 to 1: { samples: Float32Array, sampleRate }. Reads PCM with
+// 8, 16, 24 or 32 bits, 32 or 64-bit float, also as WAVE_FORMAT_EXTENSIBLE; channels are mixed.
+export function parseWav(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = at => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('not a WAV file');
+  let fmt = null, data = null;
+  for (let at = 12; at + 8 <= bytes.length;) {
+    const id = tag(at), size = v.getUint32(at + 4, true), body = at + 8;
+    if (id === 'fmt ' && size >= 16) {
+      let format = v.getUint16(body, true);
+      if (format === 0xfffe && size >= 26) format = v.getUint16(body + 24, true); // the sub-format GUID
+      fmt = { format, channels: v.getUint16(body + 2, true), rate: v.getUint32(body + 4, true),
+        align: v.getUint16(body + 12, true), bits: v.getUint16(body + 14, true) };
+    } else if (id === 'data') {
+      data = { at: body, size: Math.min(size, bytes.length - body) }; // a streamed file may give no size
+      break;
+    }
+    at = body + size + (size & 1);
+  }
+  if (!fmt || !data) throw new Error('the WAV file has no audio data');
+  const { format, channels, rate, bits } = fmt;
+  const width = bits / 8;
+  const read = format === 1 && bits === 8 ? at => (v.getUint8(at) - 128) / 128
+    : format === 1 && bits === 16 ? at => v.getInt16(at, true) / 32768
+    : format === 1 && bits === 24 ? at => ((v.getUint8(at + 2) << 24 | v.getUint16(at, true) << 8) >> 8) / 8388608
+    : format === 1 && bits === 32 ? at => v.getInt32(at, true) / 2147483648
+    : format === 3 && bits === 32 ? at => v.getFloat32(at, true)
+    : format === 3 && bits === 64 ? at => v.getFloat64(at, true)
+    : null;
+  if (!read || !channels || !rate) throw new Error(`unsupported WAV format (${format}, ${bits} bits)`);
+  const frame = Math.max(fmt.align, channels * width);
+  const n = Math.floor(data.size / frame);
+  const samples = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let c = 0; c < channels; c++) sum += read(data.at + i * frame + c * width);
+    samples[i] = sum / channels;
+  }
+  return { samples, sampleRate: rate };
+}
+
+// MG IN: transistors T2 and T3 with RC networks and a diode turn the tone bursts from a tape
+// recorder into a logic level on PC7 (DOC: J. Vlach, chapter 2.3; the schematic). Their values
+// are not modelled; this is a detector with the same purpose (ASSUMED): it blocks DC (the input is
+// AC coupled), rectifies, keeps the peak with a 0.3 ms decay, so the level holds between half
+// periods of the burst, and compares it with thresholds relative to the recording's own level
+// (40 % to switch on, 25 % to switch off), so any volume works. PC7 reads 1 while the burst is on,
+// as the factory LOAD expects (docs/pmi80.md). The result is kept as the samples where the level
+// changes; level(states) answers for a time in CPU states from the start of the playback.
+export class Pmi80TapeInput {
+  constructor(samples, sampleRate, clockHz = PMI80_CLOCK_HZ) {
+    this.sampleRate = sampleRate;
+    this.statesPerSample = clockHz / sampleRate;
+    this.length = samples.length;
+    this.seconds = samples.length / sampleRate;
+    const hp = Math.exp(-2 * Math.PI * 1000 / sampleRate); // high-pass at 1 kHz: DC, hum and steps
+    const decay = Math.exp(-1 / (0.3e-3 * sampleRate));   // peak hold, 0.3 ms
+    const env = new Float32Array(samples.length);
+    let prev = 0, y = 0, e = 0;
+    for (let i = 0; i < samples.length; i++) {
+      y = samples[i] - prev + hp * y;
+      prev = samples[i];
+      e = Math.max(Math.abs(y), e * decay);
+      env[i] = e;
+    }
+    const ref = loudLevel(env);
+    const on = 0.4 * ref, off = 0.25 * ref;
+    const edges = [];
+    let level = 0;
+    if (ref > 1e-4) {
+      for (let i = 0; i < env.length; i++) {
+        if (level ? env[i] < off : env[i] > on) { level ^= 1; edges.push(i); }
+      }
+    }
+    this.edges = Uint32Array.from(edges);
+    this.cursor = 0;
+  }
+
+  // PC7 (1 while the burst is on) at `states` CPU states from the start; 0 before and after.
+  level(states) {
+    const s = Math.floor(states / this.statesPerSample);
+    const edges = this.edges;
+    let i = this.cursor; // playback goes forward, so the last position is almost always right
+    if (i > 0 && edges[i - 1] > s) i = 0;
+    while (i < edges.length && edges[i] <= s) i++;
+    this.cursor = i;
+    return s >= 0 && s < this.length ? i & 1 : 0;
+  }
+
+  ended(states) {
+    return states >= this.length * this.statesPerSample;
+  }
+}
+
+// The blocks in a recording, read without a monitor: [{ number, bytes, errors, at }] in the order
+// they come (`at`: seconds from the start of the recording). A block starts with the leader, a
+// burst longer than 12 ms (21.4 ms recorded), and ends with a silence longer than 10 ms (inside a
+// block the longest is 5.7 ms). Every cell starts with a burst; the silence after it tells the
+// bit, as in the factory LOAD (a 1 is a long burst and a short silence): shorter than half the
+// block's typical cell length is a 1, so the tape's speed does not matter. Nine cells make a byte,
+// bits 0-7 and a 0; the first byte is the block number. `errors` counts bytes whose ninth bit was
+// not 0 and an incomplete last byte.
+export function pmi80TapeDecode(tape) {
+  const ms = 1000 / tape.sampleRate;
+  const bursts = [];
+  for (let i = 0; i < tape.edges.length; i += 2) {
+    bursts.push([tape.edges[i] * ms, (i + 1 < tape.edges.length ? tape.edges[i + 1] : tape.length) * ms]);
+  }
+  const blocks = [];
+  for (let i = 0; i < bursts.length;) {
+    if (bursts[i][1] - bursts[i][0] < 12) { i++; continue; }
+    let j = i + 1;
+    while (j < bursts.length && bursts[j][0] - bursts[j - 1][1] < 10) j++;
+    const cells = bursts.slice(i, j);
+    const periods = cells.slice(1, -1).map((b, k) => cells[k + 2][0] - b[0]).sort((a, b) => a - b);
+    const half = (periods.length ? periods[periods.length >> 1] : 8.95) / 2;
+    const bits = cells.map((b, k) => (k + 1 < cells.length && cells[k + 1][0] - b[1] < half ? 1 : 0));
+    const values = [];
+    let errors = bits.length % 9 ? 1 : 0;
+    for (let k = 0; k + 9 <= bits.length; k += 9) {
+      let v = 0;
+      for (let b = 0; b < 8; b++) v |= bits[k + b] << b;
+      if (bits[k + 8]) errors++;
+      values.push(v);
+    }
+    if (values.length) blocks.push({ number: values[0], bytes: Uint8Array.from(values.slice(1)), errors, at: cells[0][0] / 1000 });
+    i = j;
+  }
+  return blocks;
+}
+
+// The level of the bursts: the envelope's 99.5th percentile, so that a click does not set it,
+// from at most about 200 000 values.
+function loudLevel(env) {
+  const step = Math.max(1, Math.floor(env.length / 200000));
+  const pick = new Float32Array(Math.ceil(env.length / step));
+  for (let i = 0, j = 0; i < env.length; i += step) pick[j++] = env[i];
+  pick.sort();
+  return pick.length ? pick[Math.min(pick.length - 1, Math.floor(pick.length * 0.995))] : 0;
 }
 
 // RIFF WAVE, PCM, 16 bits, one channel.

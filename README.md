@@ -67,7 +67,8 @@ I made Wolf80:
   address space. Editing memory and registers, breakpoints and an editor with an assembler are
   planned.
 - 💾 **Load and export**: Intel HEX, BIN and hex text into memory; HEX and BIN out, and for the
-  PMI-80 a WAV tape recording you can play into a real board.
+  PMI-80 a WAV tape recording you can play into a real board. A WAV tape recording can be read back
+  into memory.
 - 🔌 **For the real boards too**: every program in [`programs/`](programs/) and
   [`extras/`](extras/) comes with an Intel HEX file and a list of bytes to type in by hand.
 - ⌨️ **Mouse, touch or PC keyboard**; works on a phone too.

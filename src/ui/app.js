@@ -7,7 +7,7 @@
 // differs between the boards comes from their profiles (src/board/profiles.js) and BOARD_UI.
 
 import { BOARD_PROFILES, programFits } from '../board/profiles.js';
-import { PMI80_TAPE_MAX_BLOCKS, pmi80TapeBlocks, pmi80TapeWav } from '../board/pmi80-tape.js';
+import { PMI80_TAPE_MAX_BLOCKS, parseWav, Pmi80TapeInput, pmi80TapeBlocks, pmi80TapeDecode, pmi80TapeWav } from '../board/pmi80-tape.js';
 import { I8080_OPCODES, disassemble } from '../core/i8080-disasm.js';
 import { Z80_OPCODES, Z80_MAIN_OPCODES, disassembleZ80 } from '../core/z80-disasm.js';
 import { Glow } from '../machine/display.js';
@@ -569,11 +569,12 @@ function startApp() {
   };
   const say = msg => { $('memMsg').textContent = msg; };
   const sayError = err => say(t('mem.error', { msg: err.message }));
-  function writeBlocks(blocks) {
+  // before: a message shown ahead of the result (what was found in a tape recording)
+  function writeBlocks(blocks, before = '') {
     let n = 0;
     for (const { addr, bytes } of blocks) bytes.forEach((v, i) => { machine.write((addr + i) & 0xffff, v); n++; });
     const where = blockRanges(blocks).map(r => `${h4(r.from)}–${h4(r.to)}`).join(', ');
-    say(t('mem.written', { n, where, ram: `${h4(profile.ram[0])}–${h4(profile.ram[1])}` }));
+    say(`${before} ${t('mem.written', { n, where, ram: `${h4(profile.ram[0])}–${h4(profile.ram[1])}` })}`.trim());
   }
   $('loadFile').addEventListener('click', () => $('fileInput').click());
   $('fileInput').addEventListener('change', async () => {
@@ -583,7 +584,18 @@ function startApp() {
     try {
       const data = new Uint8Array(await f.arrayBuffer());
       const text = new TextDecoder().decode(data.slice(0, 64));
-      if (/\.(hex|ihx)$/i.test(f.name) || text.trimStart().startsWith(':')) {
+      if (/\.wav$/i.test(f.name) || (text.startsWith('RIFF') && text.slice(8, 12) === 'WAVE')) {
+        // a tape recording in the factory PMI-80 format (pmi80-tape.js): its blocks are read
+        // without a monitor and written one after another from the given address
+        const { samples, sampleRate } = parseWav(data);
+        const found = pmi80TapeDecode(new Pmi80TapeInput(samples, sampleRate));
+        if (!found.length) throw new Error(t('mem.tapeNone'));
+        let addr = parseAddr('loadAddr');
+        const blocks = found.map(b => { const block = { addr, bytes: b.bytes }; addr = (addr + b.bytes.length) & 0xffff; return block; });
+        const list = found.map(b => t('mem.tapeBlock', { number: h2(b.number), n: b.bytes.length })
+          + (b.errors ? t('mem.tapeErrors', { errors: b.errors }) : '')).join(', ');
+        writeBlocks(blocks, t('mem.tapeFound', { list }));
+      } else if (/\.(hex|ihx)$/i.test(f.name) || text.trimStart().startsWith(':')) {
         writeBlocks(parseIntelHex(new TextDecoder().decode(data)));
       } else {
         writeBlocks([{ addr: parseAddr('loadAddr'), bytes: data }]);

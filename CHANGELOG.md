@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Loading from tape: Load file in Memory takes a `.wav` recording in the factory PMI-80 format (Export WAV, or a real board's SAVE), reads its blocks without a monitor and writes them one after another from the given address. The input circuit is modelled as a detector that works at any volume; the board can also play a recording into its tape input for the factory monitor's L (LOAD), which the tests use (`docs/pmi80.md`).
 - Extras: the clock for an EPROM, 0.3.0: the correction is asked for as `CAL=50-00`, the label first (it was `50-00-CAL`); the alarm beeps for two minutes.
 
 - Extras: every program's `README.md` is in English and Czech and names the program's version, and the Czech text is also beside it as `CTIMNE.txt`, so that a folder can be handed out on its own. The guides no longer say how the programs were tested. The clock for an EPROM explains its correction itself. SFMT80 is version 1.0.0.
