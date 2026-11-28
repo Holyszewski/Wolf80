@@ -35,7 +35,7 @@ function setup(board, fw) {
     assert.ok(b.addr >= s.START && b.addr + b.bytes.length <= s.CODE_END);
   }
   const version = source.match(/^; Bagels .* version (\d\.\d\.\d):/m)?.[1];
-  assert.equal(version, '0.1.1');
+  assert.equal(version, '0.1.2');
   assert.match(source, /^; 0\.1\.1  /m, 'version history includes the signature release');
   const signature = [...Buffer.from('Wolf2026v' + version.replaceAll('.', ''), 'ascii')];
   const last = asm.blocks.at(-1);
@@ -274,7 +274,7 @@ for (const board of ['pmi80', 'savia84', 'stone1']) {
       assert.equal(read('GUESS'), 13);
       assert.ok(h.minSp() >= s.STACK_BOTTOM);
       assert.equal(h.minSp(), s.STACK_TOP - 14, 'deepest scan path uses fourteen stack bytes');
-      assert.deepEqual(bytes('IMAGE_SIGNATURE', 12), [...Buffer.from('Wolf2026v011', 'ascii')],
+      assert.deepEqual(bytes('IMAGE_SIGNATURE', 12), [...Buffer.from('Wolf2026v012', 'ascii')],
         'signature survives initialization and complete games');
       assert.ok(m.cpu.pc >= s.START && m.cpu.pc < s.CODE_END);
     });

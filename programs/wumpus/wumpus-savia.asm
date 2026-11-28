@@ -1,4 +1,4 @@
-; Wumpus for the Savia-84, version 0.1.2: a port of Wumpus by Stan Ockers
+; Wumpus for the Savia-84, version 0.1.3: a port of Wumpus by Stan Ockers
 ; (The First Book of KIM, Hayden, 1977/78) from the KIM-1.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,6 +19,7 @@
 ; and 1E00h (hex bytes, no relocation). Entry bytes: F3 31 C0 1F 3E 88 D3 FB.
 ;
 ; Versions:
+; 0.1.3  W is the small u (c,d,e) as in the original KIM-1 game, no longer f,b,g,d
 ; 0.1.2  hold last windows too; W uses f,b,g,d; append Wolf2026v012 signature
 ; 0.1.1  hold the first window of every message for 1.5 seconds (5x faster with a key)
 ; 0.1.0  first version
@@ -66,21 +67,12 @@ CLEAR:  MVI M,0FFh
         INX H
         DCR B
         JNZ CLEAR
-        MVI C,5
-DRAW:   CALL RANDOM
-        ANI 0Fh
-        MOV D,A
-        LXI H,PLAYER
-        MVI B,6
-UNIQUE: CMP M
-        JZ DRAW
-        INX H
-        DCR B
-        JNZ UNIQUE
+        MVI C,5                 ; bats, pits, Wumpus and player in six rooms
+DRAW:   CALL PICK
         LXI H,PLAYER
         MVI B,0
         DAD B
-        MOV M,D
+        MOV M,A
         DCR C
         JP DRAW
 
@@ -96,13 +88,8 @@ COPY_ADJ:
         INX D
         DCR B
         JNZ COPY_ADJ
-        MVI A,3
-        STA WARN_INDEX
-WARN:   LDA WARN_INDEX
-        MOV C,A
-        MVI B,0
-        LXI H,ADJ
-        DAD B
+        LXI H,ADJ+3
+WARN:   PUSH H
         MOV A,M
         CALL HAZARD
         ORA A
@@ -117,10 +104,11 @@ WARN:   LDA WARN_INDEX
 WARN_SHOW:
         CALL SHOW
 NEXT_WARN:
-        LDA WARN_INDEX
-        DCR A
-        STA WARN_INDEX
-        JP WARN
+        POP H
+        MOV A,L
+        CPI LOW(ADJ)
+        DCX H
+        JNZ WARN
 ROOM:   MVI A,1
         STA PHASE
         LXI H,ROOM_TEXT
@@ -158,17 +146,7 @@ CHECK_GAS:
 BATS:   LXI H,BAT_SNATCH
         CALL SHOW
 RELOCATE:
-        CALL RANDOM
-        ANI 0Fh
-        MOV D,A
-        LXI H,PLAYER
-        MVI B,6
-BAT_UNIQUE:
-        CMP M
-        JZ RELOCATE
-        INX H
-        DCR B
-        JNZ BAT_UNIQUE
+        CALL PICK
         STA PLAYER
         JMP TURN
 
@@ -192,15 +170,13 @@ AIM:    MVI A,2
         LDA WUMPUS
         CMP D
         JZ WIN
-        LDA CANS
-        DCR A
-        STA CANS
+        LXI H,CANS
+        DCR M
         JZ EMPTY_LOSS
         CALL MOVE_WUMPUS
-        LDA PLAYER
-        MOV D,A
+        LXI H,PLAYER
         LDA WUMPUS
-        CMP D
+        CMP M
         JZ EATEN
         LXI H,MISSED
         CALL SHOW
@@ -229,6 +205,17 @@ HUG:    LXI H,HUG_TEXT
         JMP HUG
 
 ; VALID returns the unchanged key in A, Z only for a neighbouring hex cave.
+; A = a random room that holds nothing yet. Uses B, D, HL.
+PICK:   CALL RANDOM
+        ANI 0Fh
+        LXI H,PLAYER
+        MVI B,6
+PICK1:  CMP M
+        JZ PICK
+        INX H
+        DCR B
+        JNZ PICK1
+        RET
 VALID:  LXI H,ADJ
         MVI B,4
 VALID_LOOP:
@@ -273,16 +260,17 @@ MOVE_WUMPUS:
 
 ; Butterfield's five-byte recurrence: chained carry starts at one.
 ; The new byte shifts into state[0], the oldest byte falls out.
-RANDOM: LDA RNG+4
-        MOV B,A
-        LDA RNG+3
-        MOV D,A
-        LDA RNG
+RANDOM: LXI H,RNG
+        MOV A,M
         STC
-        ADC D
-        ADC B
+        INX H
+        INX H
+        INX H
+        ADC M
+        INX H
+        ADC M
         MOV D,A
-        LXI H,RNG+3
+        DCX H
         MVI B,4
 SHIFT:  MOV A,M
         INX H
@@ -291,19 +279,16 @@ SHIFT:  MOV A,M
         DCX H
         DCR B
         JNZ SHIFT
+        INX H
+        MOV M,D
         MOV A,D
-        STA RNG
         RET
-SEED:   LDA TICK
-        MOV B,A
-        LDA TICK+1
-        ADD B
-        MOV B,A
-        LDA RNG
-        ADD B
-        STA RNG
-; All-FF is a fixed point; escape it even if the tick sum happens to wrap to zero.
+SEED:   LHLD TICK
+        MOV A,H
+        ADD L
         LXI H,RNG
+        ADD M
+        MOV M,A
         MVI B,5
 SEED_CHECK:
         MOV A,M
@@ -374,32 +359,22 @@ RENDER_LOOP:
         INX H
         CPI 7
         JNC CHARACTER
-        PUSH H
+        PUSH H                  ; codes 1-6: a number of the game as a hex digit
         PUSH B
-        CPI 6
-        JZ CAN_DIGIT
-        DCR A
-        JZ PLAYER_DIGIT
-        DCR A
         MOV C,A
         MVI B,0
-        LXI H,ADJ
+        LXI H,NUMBERS-1
         DAD B
-        MOV A,M
-        JMP HEX_DIGIT
-PLAYER_DIGIT:
-        LDA PLAYER
-        JMP HEX_DIGIT
-CAN_DIGIT:
-        LDA CANS
-HEX_DIGIT:
-        MOV C,A
-        MVI B,0
-        LXI H,HEX
-        DAD B
+        MOV L,M
+        MVI H,HIGH(VARS)
         MOV A,M
         POP B
         POP H
+        CPI 10                  ; its character: '0'-'9' or A-F (codes 1-6)
+        JC HEX_DIGIT
+        SUI 39h
+HEX_DIGIT:
+        ADI 30h
 CHARACTER:
         PUSH H
         ANI 3Fh
@@ -414,10 +389,8 @@ CHARACTER:
         RET
 
 WAIT_KEY:
-        XRA A
-        STA ARMED
-        INR A
-        STA WAITING
+        LXI H,0001h
+        SHLD WAITING            ; WAITING = 1, ARMED = 0
 WAIT_LOOP:
         CALL SCAN
         LDA EVENT
@@ -455,8 +428,7 @@ DWELL:  DCR B
         MOV A,E
         CPI 9
         JNC NEXT_COLUMN
-        MVI B,0
-        MVI C,9
+        LXI B,9
         LXI H,KEYS
         IN 0FAh
         ANI 70h
@@ -485,25 +457,25 @@ NEXT_COLUMN:
         LHLD TICK
         INX H
         SHLD TICK
-        LDA RAWKEY
+        LXI H,RAWKEY
+        MOV A,M
+        MOV B,A
+        DCX H                   ; PREV
         CPI 0FFh
         JNZ KEY_DOWN
-        STA PREV
-        MVI A,1
-        STA ARMED
+        MOV M,A
+        DCX H                   ; ARMED
+        MVI M,1                 ; all keys up: the next press counts
         JMP SCAN_DONE
 KEY_DOWN:
-        MOV B,A
-        LDA PREV
-        CMP B
-        MOV A,B
-        STA PREV
+        CMP M                   ; an event needs two equal scans
+        MOV M,A
         JNZ SCAN_DONE
-        LDA ARMED
+        DCX H                   ; ARMED
+        MOV A,M
         ORA A
         JZ SCAN_DONE
-        XRA A
-        STA ARMED
+        MVI M,0
         MOV A,B
         STA EVENT
         CALL SEED
@@ -520,7 +492,8 @@ MAP:    DB 2,5,8,11, 2,3,4,14, 0,1,3,5, 1,2,4,6
 KEYS:   DB 0,4,8,17,13,12,9,5,1
         DB 2,6,10,17,15,14,11,7,3
         DB 0FFh,17,17,0FFh,17,17,0FFh,0FFh,16
-HEX:    DB '0123456789ABCDEF'
+; where the numbers of the codes 1-6 are: the room, four tunnels, the cans
+NUMBERS: DB LOW(PLAYER),LOW(ADJ),LOW(ADJ+1),LOW(ADJ+2),LOW(ADJ+3),LOW(CANS)
 TITLE:  DB 'WUMPUS',0
 ROOM_TEXT:
         DB ' YOU ARE IN ',1,' - TUNNELS LEAD TO ',2,3,4,5,' ',0
@@ -554,14 +527,14 @@ CODE_END:
         ORG 1E00h
 FONT:   DB 7Fh,08h,03h,46h,21h,06h,0Eh,42h
         DB 09h,7Bh,7Fh,7Fh,47h,48h,2Bh,23h
-        DB 0Ch,7Fh,2Fh,12h,07h,41h,7Fh,15h
+        DB 0Ch,7Fh,2Fh,12h,07h,41h,7Fh,63h
         DB 7Fh,11h,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh
         DB 7Fh,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh
         DB 7Fh,7Fh,7Fh,7Fh,7Fh,3Fh,7Fh,7Fh
         DB 40h,79h,24h,30h,19h,12h,02h,78h
         DB 00h,10h,7Fh,7Fh,7Fh,7Fh,7Fh,2Ch
 FONT_END:
-SIGNATURE: DB 'Wolf2026','v012'
+SIGNATURE: DB 'Wolf2026','v013'
 IMAGE_END:
 
 ; Variables are not emitted: persistent RNG survives a monitor reset/reload.

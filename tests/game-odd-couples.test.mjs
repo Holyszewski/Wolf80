@@ -38,9 +38,9 @@ for (const [board, suffix] of [['pmi80', 'pmi80'], ['savia84', 'savia'], ['stone
     }
     const lastBlock = [...asm.blocks].sort((a, b) => a.addr - b.addr).at(-1);
     assert.equal(lastBlock.addr + lastBlock.bytes.length, s.CODE_END);
-    assert.deepEqual(Buffer.from(lastBlock.bytes.slice(-12)), Buffer.from('Wolf2026v011', 'ascii'));
+    assert.deepEqual(Buffer.from(lastBlock.bytes.slice(-12)), Buffer.from('Wolf2026v012', 'ascii'));
     const version = /^; Odd Couples .*version (\d+\.\d+\.\d+):/m.exec(source.toString('utf8'))?.[1];
-    assert.equal(version, '0.1.1');
+    assert.equal(version, '0.1.2');
     assert.equal(Buffer.from(lastBlock.bytes.slice(-4)).toString('ascii'), `v${version.replaceAll('.', '')}`);
     console.log(`${board}: code ${s.CODE_END - s.START} bytes, variables ${s.VARS_END - s.VARS}`);
   });

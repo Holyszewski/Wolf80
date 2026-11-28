@@ -1,11 +1,12 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Matěj "Wolf" Holyszewski
-; Ship, Captain, Crew, version 0.1.0. Original implementation of the traditional dice game.
+; Ship, Captain, Crew, version 0.1.1. Original implementation of the traditional dice game.
 ; @BOARD@. Intel 8080 / Wolf80 assembler syntax, no Z80 extensions.
 ; Start @ORIGIN@; own I/O, no monitor calls. Reset exits.
 ; 1-9 players, 1-8 rounds. = roll, S bank, A round, F setup.
 ; Player, banked dice and cumulative score blink; roll counter and free dice stay steady.
 ; Versions:
+; 0.1.1  smaller code, the same behaviour
 ; 0.1.0  first numbered version; cumulative scores, qualified cargo animations, roll counter
 ; Earlier development builds were unversioned.
 ; RAM: code START..CODE_END-1, variables VARS..VARS_END-1.
@@ -19,11 +20,7 @@ START:  DI
         OUT 0FBh
         LXI H,VARS
         MVI B,VARS_END-VARS
-        XRA A
-INIT:   MOV M,A
-        INX H
-        DCR B
-        JNZ INIT
+        CALL ZERO
         CALL CLEAR
         LXI H,SHIP
         CALL PROMPT
@@ -81,12 +78,7 @@ NEW_ROUND:
         STA ROUNDS_LEFT
         LXI H,SCORES
         MVI B,9
-        XRA A
-RESET_SCORES:
-        MOV M,A
-        INX H
-        DCR B
-        JNZ RESET_SCORES
+        CALL ZERO
 ROUND_START:
         MVI A,1
         STA PLAYER
@@ -109,10 +101,9 @@ RESULTS:
         LDA BEST
         CALL DECIMAL
         JMP UNTAG
-INFO:   LDA ROUNDS_LEFT
-        MOV B,A
+INFO:   LXI H,ROUNDS_LEFT
         LDA ROUNDS
-        SUB B
+        SUB M
         INR A
         CALL GLYPH
         STA DISPLAY+8
@@ -128,7 +119,6 @@ SELECT: XRA A
         STA STATE
         CALL CLEAR
         LXI H,TITLE
-        JMP PROMPT
 PROMPT:
         LXI D,DISPLAY
         MVI B,7
@@ -145,18 +135,12 @@ TITLE_COPY:
         RET
 TURN:   MVI A,1
         STA STATE
-        MVI A,3
-        STA LEFT
-        XRA A
-        STA BANKED
-        STA SCORE
+        LXI H,0003h
+        SHLD LEFT               ; three rolls left, nothing banked
         LXI H,DICE
         MVI B,5
-TURN_CLEAR:
-        MOV M,A
-        INX H
-        DCR B
-        JNZ TURN_CLEAR
+        CALL ZERO
+        STA SCORE
         JMP DRAW
 ; Every unbanked die is rerolled, including both cargo dice.
 ROLL:   LHLD TICKS
@@ -165,14 +149,7 @@ ROLL:   LHLD TICKS
         ORI 1
 SEED_OK:
         STA RNG
-        LDA BANKED
-        MOV E,A
-        MVI D,0
-        LXI H,DICE
-        DAD D
-        MVI A,5
-        SUB E
-        MOV B,A
+        CALL FREE_DICE
 ROLL_LOOP:
         CALL DIE
         MOV M,A
@@ -180,9 +157,8 @@ ROLL_LOOP:
         DCR B
         JNZ ROLL_LOOP
         CALL QUALIFY
-        LDA LEFT
-        DCR A
-        STA LEFT
+        LXI H,LEFT
+        DCR M
         JZ FINISH
         JMP REDRAW
 ; Move the required 6, then 5, then 4 into the banked prefix.
@@ -191,14 +167,8 @@ QUALIFY:
         LDA BANKED
         CPI 3
         JZ CARGO
-        MOV E,A
-        MVI D,0
-        LXI H,DICE
-        DAD D
+        CALL FREE_DICE
         PUSH H
-        MVI A,5
-        SUB E
-        MOV B,A
         INR A
         MOV C,A
 SEARCH: MOV A,M
@@ -216,10 +186,20 @@ FOUND:  POP D
         MOV M,A
         MOV A,C
         STAX D
-        LDA BANKED
-        INR A
-        STA BANKED
+        LXI H,BANKED
+        INR M
         JMP QUALIFY
+; HL = the first die not banked yet, A = B = how many there are. Uses DE.
+FREE_DICE:
+        LDA BANKED
+        MOV E,A
+        MVI D,0
+        LXI H,DICE
+        DAD D
+        MVI A,5
+        SUB E
+        MOV B,A
+        RET
 CARGO:  LXI H,DICE+3
         MOV A,M
         INX H
@@ -233,41 +213,37 @@ FINISH: CALL DRAW_STEADY
         LDA SCORE
         ORA A
         CNZ ANIMATE
-        LDA PLAYER
-        DCR A
-        CALL SCORE_PTR
+        CALL PLAYER_SCORE
         LDA SCORE
         ADD M
         MOV M,A
         MOV B,A
-        LDA BEST
+        LXI H,BEST
+        MOV A,M
         CMP B
         JC NEW_BEST
         JNZ ADDED
-        XRA A
-        STA WINNER
+        INX H
+        MVI M,0                 ; a tie: no winner
         JMP ADDED
 NEW_BEST:
-        MOV A,B
-        STA BEST
+        MOV M,B
+        INX H
         LDA PLAYER
-        STA WINNER
+        MOV M,A                 ; WINNER
 ADDED:  CALL DRAW_STEADY
         LXI H,DISPLAY+7
         CALL ANIMATE
 ADVANCE:
+        LXI H,PLAYER
         LDA PLAYERS
-        MOV B,A
-        LDA PLAYER
-        CMP B
+        CMP M
         JZ NEXT_ROUND
-        INR A
-        STA PLAYER
+        INR M
         JMP TURN
 NEXT_ROUND:
-        LDA ROUNDS_LEFT
-        DCR A
-        STA ROUNDS_LEFT
+        DCX H                   ; ROUNDS_LEFT
+        DCR M
         JZ RESULTS
         JMP ROUND_START
 DRAW:   LDA PLAYER
@@ -298,12 +274,8 @@ DIE_GLYPH:
         MOV B,A
         LXI H,DISPLAY+2
         CALL TAG
-        LDA PLAYER
-        DCR A
-        CALL SCORE_PTR
+        CALL PLAYER_SCORE
         MOV A,M
-        JMP DECIMAL
-; Decimal score, never hexadecimal A/B/C.
 DECIMAL:
         MVI B,0
 TENS:
@@ -318,6 +290,10 @@ ONES:   CALL GLYPH
         CALL GLYPH
         STA DISPLAY+7
         RET
+; HL = the score of the player whose turn it is
+PLAYER_SCORE:
+        LDA PLAYER
+        DCR A
 SCORE_PTR:
         LXI H,SCORES
 INDEX_ADDR:
@@ -339,6 +315,13 @@ MOD6:   CPI 7
         RC
         SUI 6
         JMP MOD6
+; B bytes from HL: 0. A = 0.
+ZERO:   XRA A
+ZERO1:  MOV M,A
+        INX H
+        DCR B
+        JNZ ZERO1
+        RET
 CLEAR:  MVI C,7Fh
         JMP WHOLE
 GLYPH:  LXI H,FONT
@@ -368,10 +351,8 @@ MASK:   MOV A,M
 ANIMATE:
         MVI B,2
         CALL TAG
-DELAY:  XRA A
-        STA TICKS
-        MVI A,80h
-        STA RATE
+DELAY:  LXI H,8000h
+        SHLD TICKS              ; TICKS = 0, RATE = 80h
         LXI D,384
 DELAY_LOOP:
         CALL POLL

@@ -1,4 +1,4 @@
-# Ship, Captain, Crew / Loď, kapitán, posádka — 0.1.0
+# Ship, Captain, Crew / Loď, kapitán, posádka — 0.1.1
 
 Original Wolf80 implementation of the traditional five-dice game. GPL-3.0-or-later. No historical game code was copied; the display/keyboard routines derive from this project's Bagels.
 
@@ -26,15 +26,15 @@ After the third roll or S, the two cargo positions blink slowly first, but only 
 
 | Suffix | Board / monitors | Entry | Code | Variables |
 |---|---|---|---|---|
-| pmi80 | PMI-80 factory / PMI-80 C | 1C00h | 1C00h–1FC6h (967 bytes) | 1FC7h–1FEDh |
-| savia | Savia-84 factory, nine digits | 1800h | 1800h–1BD1h (978 bytes) | 1BD2h–1BF8h |
-| stone1 | Stone 1 original / STONE-PMI | 1800h | 1800h–1BD2h (979 bytes) | 1BD3h–1BF9h |
+| pmi80 | PMI-80 factory / PMI-80 C | 1C00h | 1C00h–1F93h (916 bytes) | 1F94h–1FBAh |
+| savia | Savia-84 factory, nine digits | 1800h | 1800h–1B92h (915 bytes) | 1B93h–1BB9h |
+| stone1 | Stone 1 original / STONE-PMI | 1800h | 1800h–1B93h (916 bytes) | 1B94h–1BBAh |
 
 Stack reservation 1FF0h–1FFFh, initial SP=2000h, descending. Only documented 8080 instructions in Intel/Wolf80 assembler syntax. The game owns its I/O and disables interrupts; it does not call the monitor or preserve its scratchpad. Reset exits. Savia uses direct digit selection, PMI and Stone inverted selection. The display buffer's high bit marks blinking internally; it is masked before output, so PA7 always stays low. Timings target the existing 1.111 MHz PMI and 2 MHz Savia/Stone profiles.
 
 Launch from the catalog, or load HEX/ASM and start with `= EX 1 C 0 0 =` on PMI, `Ex 1 8 0 0 dA` on Savia, `EX 1 8 0 0 =` on Stone. BIN loads at the listed entry. Manual bytes are in `*-bytes.txt` and after END in each ASM. Variables are initialized on entry, not emitted into BIN/HEX.
 
-Rebuild standalone files with `node programs/ship-captain-crew/build.mjs`, then build the emulator with `node tools/build.mjs`. The build checks RAM bounds and page-local font/score indexing. The PMI image, variables and stack reservation fit the original 1 KiB RAM; no RAM expansion is required. The monitors' own stack reaches down to 1FCBh (PMI-80 C) or 1FCDh (factory) while the program is typed in and started, above the image's end at 1FC6h. The Savia and Stone images end with the maintainer's signature `Wolf2026v010` (the year and the version); the PMI-80 has no room for it.
+Rebuild standalone files with `node programs/ship-captain-crew/build.mjs`, then build the emulator with `node tools/build.mjs`. The build checks RAM bounds and page-local font/score indexing. The PMI image, variables and stack reservation fit the original 1 KiB RAM; no RAM expansion is required. The monitors' own stack reaches down to 1FCBh (PMI-80 C) or 1FCDh (factory) while the program is typed in and started, above the image's end at 1F93h. All three images end with the maintainer's signature `Wolf2026v011` (the year and the version).
 
 ## Randomness and verification
 
@@ -49,4 +49,5 @@ The reporter later could no longer reproduce the idle desynchronization and will
 
 ## Versions
 
+- **0.1.1** — smaller code with the same behaviour (2026-11-28); the PMI-80 image now also ends with the `Wolf2026v011` signature.
 - **0.1.0** — first numbered game version (2026-10-27): includes the horizontal roll counter, cumulative scoring and the corrected qualified-cargo animation. The preceding development builds had no version number. Source headers and all three catalog entries share this version. Emulator release numbering is independent.

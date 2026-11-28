@@ -84,7 +84,7 @@ for (const [board, suffix] of [['pmi80', 'pmi80'], ['savia84', 'savia'], ['stone
     assert.deepEqual(asm.errors, []);
     const version = source.toString('utf8').match(/version (\d+)\.(\d+)\.(\d+):/);
     assert.ok(version);
-    assert.equal(version[0], 'version 0.1.2:');
+    assert.equal(version[0], 'version 0.1.3:');
     const signature = Buffer.from(`Wolf2026v${version.slice(1).join('')}`, 'ascii');
     const last = asm.blocks.at(-1);
     assert.equal(last.addr + last.bytes.length, s.CODE_END, 'no emitted bytes may follow the signature');

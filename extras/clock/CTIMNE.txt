@@ -1,8 +1,8 @@
 ﻿HODINY PRO PMI-80
 =================
 
-Verze 0.1.0. Hodiny, které ukazují hodiny, minuty a sekundy jako HH-MM-SS a
-jsou tak malé, že se dají do paměti RAM naťukat ručně: 93 bajtů od adresy
+Verze 0.1.1. Hodiny, které ukazují hodiny, minuty a sekundy jako HH-MM-SS a
+jsou tak malé, že se dají do paměti RAM naťukat ručně: 92 bajtů od adresy
 1C00. Dají se zkalibrovat podle krystalu konkrétní desky.
 
 Soubor                Monitor
@@ -37,7 +37,7 @@ Tak, jak se hodiny naťukají, běží přesně pro 10 MHz / 9. Žádný krystal
 nemá přesně 10 MHz a starý může být vedle o pár set miliontin: hodiny se pak
 za den o několik sekund předběhnou nebo zpozdí. Na to je korekce.
 
-Korekce jsou poslední dva bajty programu, na adresách 1C5B a 1C5C. Čte se jako
+Korekce jsou poslední dva bajty programu, na adresách 1C5A a 1C5B. Čte se jako
 číslo se dvěma desetinnými místy: 50 00 je 50,00, 70 81 je 70,81.
 
 - 50,00 (50 00, jak je ve výpisu) neopravuje nic.
@@ -63,7 +63,7 @@ Jak korekci zjistit
 6. Nová korekce je ta stará plus to, o co se hodiny za den předběhnou (minus
    to, o co se zpozdí), zaokrouhleno na dvě desetinná místa. Když začínáš z 50
    00, je to 50 plus předbíhání.
-7. Zastav hodiny klávesou RE, zapiš dva bajty od 1C5B (M 1C5B =, pak každý
+7. Zastav hodiny klávesou RE, zapiš dva bajty od 1C5A (M 1C5A =, pak každý
    bajt a =), nastav znovu čas a spusť je jako předtím.
 
 Když se hodiny i potom předbíhají nebo zpožďují, opakuj postup od kroku 4 a
@@ -82,19 +82,19 @@ hodin a 58 minut, tedy 7,83 dne. Byly o 163 sekund napřed.
 
 - 163 ÷ 7,83 = 20,81 sekundy za den napřed
 - 50 + 20,81 = 70,81
-- na 1C5B zapiš 70, na 1C5C 81
+- na 1C5A zapiš 70, na 1C5B 81
 
 Deska, na které se zpožďují. Hodiny jsou po 2 dnech o 9 sekund pozadu.
 
 - 9 ÷ 2 = 4,5 sekundy za den pozadu
 - 50 − 4,5 = 45,50
-- na 1C5B 45, na 1C5C 50
+- na 1C5A 45, na 1C5B 50
 
 Doladění. S korekcí 70,81 se hodiny za 4 dny předběhnou ještě o 1,2 sekundy.
 
 - 1,2 ÷ 4 = 0,30 sekundy za den napřed
 - 70,81 + 0,30 = 71,11
-- na 1C5B 71, na 1C5C 11
+- na 1C5A 71, na 1C5B 11
 
 Jak přesné to může být
 ----------------------
@@ -125,7 +125,7 @@ komentářích zdrojů.
 Využitá paměť
 -------------
 
-Program na 1C00h–1C5Ch, čas na 1D00h–1D02h, průběžný součet na 1D03h–1D04h.
+Program na 1C00h–1C5Bh, čas na 1D00h–1D02h, průběžný součet na 1D03h–1D04h.
 Zásobník zůstává tam, kde ho nechal monitor.
 
 Autor a licence

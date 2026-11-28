@@ -34,7 +34,7 @@ function compiled(board) {
     assert.ok(b.addr >= s.START && b.addr + b.bytes.length <= s.END_RAM);
   }
   const version = data.toString('utf8').match(/^; Rock Climbing .* version (\d\.\d\.\d):/m)?.[1];
-  assert.equal(version, '0.1.1', 'source header version');
+  assert.equal(version, '0.1.2', 'source header version');
   assert.match(data.toString('utf8'), /^; 0\.1\.1  /m, 'version history entry');
   const signature = Buffer.from(`Wolf2026v${version.replaceAll('.', '')}`, 'ascii');
   const lastBlock = asm.blocks.at(-1);

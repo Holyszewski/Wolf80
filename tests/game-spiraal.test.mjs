@@ -34,15 +34,15 @@ for (const [board, suffix] of [['pmi80', 'pmi80'], ['savia84', 'savia'], ['stone
     assert.ok(s.CODE_END <= s.VARS);
     assert.ok(s.VARS_END <= 0x1f60);
     for (const b of asm.blocks) assert.ok(b.addr >= s.START && b.addr + b.bytes.length <= s.VARS);
-    const signature = Buffer.from('Wolf2026v011', 'ascii');
+    const signature = Buffer.from('Wolf2026v012', 'ascii');
     const imageEnd = Math.max(...asm.blocks.map(b => b.addr + b.bytes.length));
     assert.equal(imageEnd, s.CODE_END, 'no initialized bytes may follow CODE_END');
     assert.equal(s.SIGNATURE, imageEnd - signature.length);
     const tail = asm.blocks.find(b => b.addr <= s.SIGNATURE && b.addr + b.bytes.length === imageEnd);
     assert.ok(tail, 'the complete signature must be the final initialized bytes');
     assert.deepEqual(Buffer.from(tail.bytes.slice(-signature.length)), signature);
-    assert.match(source.toString('utf8'), /^; Spiraal .*version 0\.1\.1:/);
-    assert.match(source.toString('utf8'), /^; 0\.1\.1\s+/m);
+    assert.match(source.toString('utf8'), /^; Spiraal .*version 0.1.2:/);
+    assert.match(source.toString('utf8'), /^; 0.1.2\s+/m);
     assert.doesNotMatch(source.toString(), /^\s*(?:JPE|JPO|CPE|CPO|RPE|RPO)\b/m);
     console.log(`${board}: ${s.CODE_END - s.START} code/table bytes, ${s.VARS_END - s.VARS} variable bytes`);
   });

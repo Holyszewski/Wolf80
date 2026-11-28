@@ -1,11 +1,12 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Matěj "Wolf" Holyszewski
-; Ship, Captain, Crew, version 0.1.0. Original implementation of the traditional dice game.
+; Ship, Captain, Crew, version 0.1.1. Original implementation of the traditional dice game.
 ; Stone 1, Stone or STONE-PMI monitor. Intel 8080 / Wolf80 assembler syntax, no Z80 extensions.
 ; Start 1800h; own I/O, no monitor calls. Reset exits.
 ; 1-9 players, 1-8 rounds. = roll, S bank, A round, F setup.
 ; Player, banked dice and cumulative score blink; roll counter and free dice stay steady.
 ; Versions:
+; 0.1.1  smaller code, the same behaviour
 ; 0.1.0  first numbered version; cumulative scores, qualified cargo animations, roll counter
 ; Earlier development builds were unversioned.
 ; RAM: code START..CODE_END-1, variables VARS..VARS_END-1.
@@ -19,11 +20,7 @@ START:  DI
         OUT 0FBh
         LXI H,VARS
         MVI B,VARS_END-VARS
-        XRA A
-INIT:   MOV M,A
-        INX H
-        DCR B
-        JNZ INIT
+        CALL ZERO
         CALL CLEAR
         LXI H,SHIP
         CALL PROMPT
@@ -81,12 +78,7 @@ NEW_ROUND:
         STA ROUNDS_LEFT
         LXI H,SCORES
         MVI B,9
-        XRA A
-RESET_SCORES:
-        MOV M,A
-        INX H
-        DCR B
-        JNZ RESET_SCORES
+        CALL ZERO
 ROUND_START:
         MVI A,1
         STA PLAYER
@@ -109,10 +101,9 @@ RESULTS:
         LDA BEST
         CALL DECIMAL
         JMP UNTAG
-INFO:   LDA ROUNDS_LEFT
-        MOV B,A
+INFO:   LXI H,ROUNDS_LEFT
         LDA ROUNDS
-        SUB B
+        SUB M
         INR A
         CALL GLYPH
         STA DISPLAY+8
@@ -128,7 +119,6 @@ SELECT: XRA A
         STA STATE
         CALL CLEAR
         LXI H,TITLE
-        JMP PROMPT
 PROMPT:
         LXI D,DISPLAY
         MVI B,7
@@ -145,18 +135,12 @@ TITLE_COPY:
         RET
 TURN:   MVI A,1
         STA STATE
-        MVI A,3
-        STA LEFT
-        XRA A
-        STA BANKED
-        STA SCORE
+        LXI H,0003h
+        SHLD LEFT               ; three rolls left, nothing banked
         LXI H,DICE
         MVI B,5
-TURN_CLEAR:
-        MOV M,A
-        INX H
-        DCR B
-        JNZ TURN_CLEAR
+        CALL ZERO
+        STA SCORE
         JMP DRAW
 ; Every unbanked die is rerolled, including both cargo dice.
 ROLL:   LHLD TICKS
@@ -165,14 +149,7 @@ ROLL:   LHLD TICKS
         ORI 1
 SEED_OK:
         STA RNG
-        LDA BANKED
-        MOV E,A
-        MVI D,0
-        LXI H,DICE
-        DAD D
-        MVI A,5
-        SUB E
-        MOV B,A
+        CALL FREE_DICE
 ROLL_LOOP:
         CALL DIE
         MOV M,A
@@ -180,9 +157,8 @@ ROLL_LOOP:
         DCR B
         JNZ ROLL_LOOP
         CALL QUALIFY
-        LDA LEFT
-        DCR A
-        STA LEFT
+        LXI H,LEFT
+        DCR M
         JZ FINISH
         JMP REDRAW
 ; Move the required 6, then 5, then 4 into the banked prefix.
@@ -191,14 +167,8 @@ QUALIFY:
         LDA BANKED
         CPI 3
         JZ CARGO
-        MOV E,A
-        MVI D,0
-        LXI H,DICE
-        DAD D
+        CALL FREE_DICE
         PUSH H
-        MVI A,5
-        SUB E
-        MOV B,A
         INR A
         MOV C,A
 SEARCH: MOV A,M
@@ -216,10 +186,20 @@ FOUND:  POP D
         MOV M,A
         MOV A,C
         STAX D
-        LDA BANKED
-        INR A
-        STA BANKED
+        LXI H,BANKED
+        INR M
         JMP QUALIFY
+; HL = the first die not banked yet, A = B = how many there are. Uses DE.
+FREE_DICE:
+        LDA BANKED
+        MOV E,A
+        MVI D,0
+        LXI H,DICE
+        DAD D
+        MVI A,5
+        SUB E
+        MOV B,A
+        RET
 CARGO:  LXI H,DICE+3
         MOV A,M
         INX H
@@ -233,41 +213,37 @@ FINISH: CALL DRAW_STEADY
         LDA SCORE
         ORA A
         CNZ ANIMATE
-        LDA PLAYER
-        DCR A
-        CALL SCORE_PTR
+        CALL PLAYER_SCORE
         LDA SCORE
         ADD M
         MOV M,A
         MOV B,A
-        LDA BEST
+        LXI H,BEST
+        MOV A,M
         CMP B
         JC NEW_BEST
         JNZ ADDED
-        XRA A
-        STA WINNER
+        INX H
+        MVI M,0                 ; a tie: no winner
         JMP ADDED
 NEW_BEST:
-        MOV A,B
-        STA BEST
+        MOV M,B
+        INX H
         LDA PLAYER
-        STA WINNER
+        MOV M,A                 ; WINNER
 ADDED:  CALL DRAW_STEADY
         LXI H,DISPLAY+7
         CALL ANIMATE
 ADVANCE:
+        LXI H,PLAYER
         LDA PLAYERS
-        MOV B,A
-        LDA PLAYER
-        CMP B
+        CMP M
         JZ NEXT_ROUND
-        INR A
-        STA PLAYER
+        INR M
         JMP TURN
 NEXT_ROUND:
-        LDA ROUNDS_LEFT
-        DCR A
-        STA ROUNDS_LEFT
+        DCX H                   ; ROUNDS_LEFT
+        DCR M
         JZ RESULTS
         JMP ROUND_START
 DRAW:   LDA PLAYER
@@ -298,12 +274,8 @@ DIE_GLYPH:
         MOV B,A
         LXI H,DISPLAY+2
         CALL TAG
-        LDA PLAYER
-        DCR A
-        CALL SCORE_PTR
+        CALL PLAYER_SCORE
         MOV A,M
-        JMP DECIMAL
-; Decimal score, never hexadecimal A/B/C.
 DECIMAL:
         MVI B,0
 TENS:
@@ -318,6 +290,10 @@ ONES:   CALL GLYPH
         CALL GLYPH
         STA DISPLAY+7
         RET
+; HL = the score of the player whose turn it is
+PLAYER_SCORE:
+        LDA PLAYER
+        DCR A
 SCORE_PTR:
         LXI H,SCORES
 INDEX_ADDR:
@@ -339,6 +315,13 @@ MOD6:   CPI 7
         RC
         SUI 6
         JMP MOD6
+; B bytes from HL: 0. A = 0.
+ZERO:   XRA A
+ZERO1:  MOV M,A
+        INX H
+        DCR B
+        JNZ ZERO1
+        RET
 CLEAR:  MVI C,7Fh
         JMP WHOLE
 GLYPH:  LXI H,FONT
@@ -368,10 +351,8 @@ MASK:   MOV A,M
 ANIMATE:
         MVI B,2
         CALL TAG
-DELAY:  XRA A
-        STA TICKS
-        MVI A,80h
-        STA RATE
+DELAY:  LXI H,8000h
+        SHLD TICKS              ; TICKS = 0, RATE = 80h
         LXI D,384
 DELAY_LOOP:
         CALL POLL
@@ -389,32 +370,29 @@ DELAY_LOOP:
 POLL:   PUSH D
         CALL SCAN
         MOV B,A
-        LDA LAST_RAW
-        CMP B
+        LXI H,LAST_RAW
+        CMP M
+        MOV M,A
+        INX H                   ; SAMPLES (the flags of the comparison stay)
         JZ SAME_RAW
-        MOV A,B
-        STA LAST_RAW
-        MVI A,3
-        STA SAMPLES
+        MVI M,3                 ; a change: three equal scans must follow
 SAME_RAW:
-        LDA SAMPLES
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        DCR A
-        STA SAMPLES
+        DCR M
         JNZ NO_EVENT
+        INX H                   ; ARMED
         MOV A,B
         INR A
         JNZ PRESSED
-        MVI A,1
-        STA ARMED
+        MVI M,1                 ; all keys up: the next press counts
         JMP NO_EVENT
 PRESSED:
-        LDA ARMED
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        XRA A
-        STA ARMED
+        MVI M,0
         MOV A,B
         JMP POLL_DONE
 NO_EVENT:
@@ -426,9 +404,9 @@ POLL_DONE:
 ; Active-low segment bytes always have PA7=0. Blank before changing columns.
 SCAN:   LXI H,RNG
         INR M
-        LDA TICKS
-        INR A
-        STA TICKS
+        DCX H
+        DCX H
+        INR M                   ; TICKS
         LXI H,DISPLAY
         MVI B,0
         MVI C,0FFh
@@ -508,7 +486,7 @@ KEYS:   DB 0,4,8,11h,0Dh,0Ch,9,5,1
         DB 2,6,0Ah,1Ah,0Fh,0Eh,0Bh,7,3
         DB 0FFh,14h,13h,0FFh,17h,12h,0FFh,0FFh,10h
 ; The program's signature: Wolf, the year it was made and its version.
-SIGNATURE: DB 'Wolf2026','v010'
+SIGNATURE: DB 'Wolf2026','v011'
 CODE_END:
 VARS:
 DISPLAY: DS 9
@@ -536,65 +514,61 @@ VARS_END:
 
 
 ; Manual entry bytes (variables are initialized at start):
-; 1800: F3 31 00 20 3E 88 D3 FB 21 D3 1B 06 27 AF 77 23
-; 1810: 05 C2 0E 18 CD 7A 1A 21 97 1B CD F6 18 CD A8 1A
-; 1820: CD E9 18 CD CC 1A CD 2C 18 C3 23 18 FE 0F CA E9
-; 1830: 18 4F 3A ED 1B B7 CA 5A 18 FE 04 CA 5A 18 FE 03
-; 1840: CA A2 18 79 FE 0A CA C6 18 FE 10 CA 2B 19 FE 14
-; 1850: C0 3A F3 1B FE 03 C0 C3 9D 19 79 B7 C8 FE 0A D0
-; 1860: 47 3A ED 1B B7 C2 7A 18 78 32 EE 1B CD E0 18 3E
-; 1870: 04 32 ED 1B 21 A5 1B C3 F6 18 78 FE 09 D0 32 EF
-; 1880: 1B CD E0 18 3A EF 1B 32 F0 1B 21 E1 1B 06 09 AF
-; 1890: 77 23 05 C2 90 18 3E 01 32 F1 1B AF 32 F5 1B C3
-; 18A0: 0C 19 79 FE 10 CA 84 18 C9 3E 03 32 ED 1B 21 9E
-; 18B0: 1B CD F6 18 3A F6 1B CD 7F 1A 32 D7 1B 3A F5 1B
-; 18C0: CD 3F 1A C3 91 1A 3A F0 1B 47 3A EF 1B 90 3C CD
-; 18D0: 7F 1A 32 DB 1B 3E AF 32 DA 1B CD A8 1A C3 FA 19
-; 18E0: CD 7F 1A 32 DB 1B C3 A8 1A AF 32 ED 1B CD 7A 1A
-; 18F0: 21 90 1B C3 F6 18 11 D3 1B 06 07 7E 12 23 13 05
-; 1900: C2 FB 18 3E 7F 32 DA 1B 32 DB 1B C9 3E 01 32 ED
-; 1910: 1B 3E 03 32 F2 1B AF 32 F3 1B 32 F4 1B 21 DC 1B
-; 1920: 06 05 77 23 05 C2 22 19 C3 FA 19 2A EA 1B 3A EC
-; 1930: 1B AD F6 01 32 EC 1B 3A F3 1B 5F 16 00 21 DC 1B
-; 1940: 19 3E 05 93 47 CD 60 1A 77 23 05 C2 45 19 CD 5E
-; 1950: 19 3A F2 1B 3D 32 F2 1B CA 9D 19 C3 DD 18 3A F3
-; 1960: 1B FE 03 CA 93 19 5F 16 00 21 DC 1B 19 E5 3E 05
-; 1970: 93 47 3C 4F 7E B9 CA 84 19 23 05 C2 74 19 E1 AF
-; 1980: 32 F4 1B C9 D1 1A 77 79 12 3A F3 1B 3C 32 F3 1B
-; 1990: C3 5E 19 21 DF 1B 7E 23 86 32 F4 1B C9 CD 8E 1A
-; 19A0: 21 D8 1B 3A F4 1B B7 C4 A3 1A 3A F1 1B 3D CD 5A
-; 19B0: 1A 3A F4 1B 86 77 47 3A F5 1B B8 DA C8 19 C2 D2
-; 19C0: 19 AF 32 F6 1B C3 D2 19 78 32 F5 1B 3A F1 1B 32
-; 19D0: F6 1B CD 8E 1A 21 DA 1B CD A3 1A 3A EE 1B 47 3A
-; 19E0: F1 1B B8 CA ED 19 3C 32 F1 1B C3 0C 19 3A F0 1B
-; 19F0: 3D 32 F0 1B CA A9 18 C3 96 18 3A F1 1B CD 7F 1A
-; 1A00: 32 D3 1B 3A F2 1B C6 0A CD 7F 1A 32 D4 1B 11 DC
-; 1A10: 1B 01 D5 1B 1A B7 3E 3F CA 1F 1A 1A CD 7F 1A E6
-; 1A20: 7F 02 13 03 79 FE DA C2 14 1A 3A F3 1B 47 21 D5
-; 1A30: 1B CD 86 1A 3A F1 1B 3D CD 5A 1A 7E C3 3F 1A 06
-; 1A40: 00 FE 0A DA 4C 1A D6 0A 04 C3 41 1A CD 7F 1A 32
-; 1A50: DB 1B 78 CD 7F 1A 32 DA 1B C9 21 E1 1B 85 6F C9
-; 1A60: 3A EC 1B B7 1F D2 6A 1A EE B8 32 EC 1B FE FD D2
-; 1A70: 60 1A FE 07 D8 D6 06 C3 72 1A 0E 7F C3 93 1A 21
-; 1A80: 82 1B 85 6F 7E C9 78 B7 C8 0E 80 C3 98 1A CD FA
-; 1A90: 19 0E 00 21 D3 1B 06 09 7E E6 7F B1 77 23 05 C2
-; 1AA0: 98 1A C9 06 02 CD 86 1A AF 32 EA 1B 3E 80 32 EB
-; 1AB0: 1B 11 80 01 CD CC 1A 1B 7A B3 C2 B4 1A 3E 40 32
-; 1AC0: EB 1B AF 32 F9 1B 3E FE 32 F7 1B C9 D5 CD 0F 1B
-; 1AD0: 47 3A F7 1B B8 CA E1 1A 78 32 F7 1B 3E 03 32 F8
-; 1AE0: 1B 3A F8 1B B7 CA 0B 1B 3D 32 F8 1B C2 0B 1B 78
-; 1AF0: 3C C2 FC 1A 3E 01 32 F9 1B C3 0B 1B 3A F9 1B B7
-; 1B00: CA 0B 1B AF 32 F9 1B 78 C3 0D 1B 3E FF D1 C9 21
-; 1B10: EC 1B 34 3A EA 1B 3C 32 EA 1B 21 D3 1B 06 00 0E
-; 1B20: FF 3E 7F D3 F8 78 2F E6 0F D3 FA CD 6E 1B D3 F8
-; 1B30: 16 37 15 C2 32 1B 79 3C C2 60 1B DB FA 5F E6 40
-; 1B40: 78 CA 56 1B 7B E6 20 78 CA 54 1B 7B E6 10 C2 60
-; 1B50: 1B 78 C6 09 C6 09 E5 5F 16 00 21 AC 1B 19 4E E1
-; 1B60: 23 04 78 FE 09 C2 21 1B 3E 7F D3 F8 79 C9 7E B7
-; 1B70: F2 7E 1B 3A EA 1B 5F 3A EB 1B A3 3E 7F C0 7E E6
-; 1B80: 7F C9 C0 F9 A4 B0 99 92 82 F8 80 90 36 37 77 7F
-; 1B90: 0C 47 08 11 06 2F 12 7F 7F 12 09 79 0C 7F 06 2B
-; 1BA0: 21 7F 7F 7F 7F 2F 23 63 2B 21 12 7F 00 04 08 11
-; 1BB0: 0D 0C 09 05 01 02 06 0A 1A 0F 0E 0B 07 03 FF 14
-; 1BC0: 13 FF 17 12 FF FF 10 57 6F 6C 66 32 30 32 36 76
-; 1BD0: 30 31 30
+; 1800: F3 31 00 20 3E 88 D3 FB 21 94 1B 06 27 CD 4A 1A
+; 1810: CD 52 1A 21 58 1B CD EA 18 CD 80 1A CD E0 18 CD
+; 1820: A1 1A CD 28 18 C3 1F 18 FE 0F CA E0 18 4F 3A AE
+; 1830: 1B B7 CA 56 18 FE 04 CA 56 18 FE 03 CA 9A 18 79
+; 1840: FE 0A CA BE 18 FE 10 CA 19 19 FE 14 C0 3A B4 1B
+; 1850: FE 03 C0 C3 81 19 79 B7 C8 FE 0A D0 47 3A AE 1B
+; 1860: B7 C2 76 18 78 32 AF 1B CD D7 18 3E 04 32 AE 1B
+; 1870: 21 66 1B C3 EA 18 78 FE 09 D0 32 B0 1B CD D7 18
+; 1880: 3A B0 1B 32 B1 1B 21 A2 1B 06 09 CD 4A 1A 3E 01
+; 1890: 32 B2 1B AF 32 B6 1B C3 00 19 79 FE 10 CA 80 18
+; 18A0: C9 3E 03 32 AE 1B 21 5F 1B CD EA 18 3A B7 1B CD
+; 18B0: 57 1A 32 98 1B 3A B6 1B CD 0B 1A C3 69 1A 21 B1
+; 18C0: 1B 3A B0 1B 96 3C CD 57 1A 32 9C 1B 3E AF 32 9B
+; 18D0: 1B CD 80 1A C3 CD 19 CD 57 1A 32 9C 1B C3 80 1A
+; 18E0: AF 32 AE 1B CD 52 1A 21 51 1B 11 94 1B 06 07 7E
+; 18F0: 12 23 13 05 C2 EF 18 3E 7F 32 9B 1B 32 9C 1B C9
+; 1900: 3E 01 32 AE 1B 21 03 00 22 B3 1B 21 9D 1B 06 05
+; 1910: CD 4A 1A 32 B5 1B C3 CD 19 2A AB 1B 3A AD 1B AD
+; 1920: F6 01 32 AD 1B CD 68 19 CD 30 1A 77 23 05 C2 28
+; 1930: 19 CD 3E 19 21 B3 1B 35 CA 81 19 C3 D4 18 3A B4
+; 1940: 1B FE 03 CA 77 19 CD 68 19 E5 3C 4F 7E B9 CA 5C
+; 1950: 19 23 05 C2 4C 19 E1 AF 32 B5 1B C9 D1 1A 77 79
+; 1960: 12 21 B4 1B 34 C3 3E 19 3A B4 1B 5F 16 00 21 9D
+; 1970: 1B 19 3E 05 93 47 C9 21 A0 1B 7E 23 86 32 B5 1B
+; 1980: C9 CD 66 1A 21 99 1B 3A B5 1B B7 C4 7B 1A CD 26
+; 1990: 1A 3A B5 1B 86 77 47 21 B6 1B 7E B8 DA A8 19 C2
+; 19A0: AE 19 23 36 00 C3 AE 19 70 23 3A B2 1B 77 CD 66
+; 19B0: 1A 21 9B 1B CD 7B 1A 21 B2 1B 3A AF 1B BE CA C5
+; 19C0: 19 34 C3 00 19 2B 35 CA A1 18 C3 8E 18 3A B2 1B
+; 19D0: CD 57 1A 32 94 1B 3A B3 1B C6 0A CD 57 1A 32 95
+; 19E0: 1B 11 9D 1B 01 96 1B 1A B7 3E 3F CA F2 19 1A CD
+; 19F0: 57 1A E6 7F 02 13 03 79 FE 9B C2 E7 19 3A B4 1B
+; 1A00: 47 21 96 1B CD 5E 1A CD 26 1A 7E 06 00 FE 0A DA
+; 1A10: 18 1A D6 0A 04 C3 0D 1A CD 57 1A 32 9C 1B 78 CD
+; 1A20: 57 1A 32 9B 1B C9 3A B2 1B 3D 21 A2 1B 85 6F C9
+; 1A30: 3A AD 1B B7 1F D2 3A 1A EE B8 32 AD 1B FE FD D2
+; 1A40: 30 1A FE 07 D8 D6 06 C3 42 1A AF 77 23 05 C2 4B
+; 1A50: 1A C9 0E 7F C3 6B 1A 21 43 1B 85 6F 7E C9 78 B7
+; 1A60: C8 0E 80 C3 70 1A CD CD 19 0E 00 21 94 1B 06 09
+; 1A70: 7E E6 7F B1 77 23 05 C2 70 1A C9 06 02 CD 5E 1A
+; 1A80: 21 00 80 22 AB 1B 11 80 01 CD A1 1A 1B 7A B3 C2
+; 1A90: 89 1A 3E 40 32 AC 1B AF 32 BA 1B 3E FE 32 B8 1B
+; 1AA0: C9 D5 CD D4 1A 47 21 B8 1B BE 77 23 CA B1 1A 36
+; 1AB0: 03 7E B7 CA D0 1A 35 C2 D0 1A 23 78 3C C2 C5 1A
+; 1AC0: 36 01 C3 D0 1A 7E B7 CA D0 1A 36 00 78 C3 D2 1A
+; 1AD0: 3E FF D1 C9 21 AD 1B 34 2B 2B 34 21 94 1B 06 00
+; 1AE0: 0E FF 3E 7F D3 F8 78 2F E6 0F D3 FA CD 2F 1B D3
+; 1AF0: F8 16 37 15 C2 F3 1A 79 3C C2 21 1B DB FA 5F E6
+; 1B00: 40 78 CA 17 1B 7B E6 20 78 CA 15 1B 7B E6 10 C2
+; 1B10: 21 1B 78 C6 09 C6 09 E5 5F 16 00 21 6D 1B 19 4E
+; 1B20: E1 23 04 78 FE 09 C2 E2 1A 3E 7F D3 F8 79 C9 7E
+; 1B30: B7 F2 3F 1B 3A AB 1B 5F 3A AC 1B A3 3E 7F C0 7E
+; 1B40: E6 7F C9 C0 F9 A4 B0 99 92 82 F8 80 90 36 37 77
+; 1B50: 7F 0C 47 08 11 06 2F 12 7F 7F 12 09 79 0C 7F 06
+; 1B60: 2B 21 7F 7F 7F 7F 2F 23 63 2B 21 12 7F 00 04 08
+; 1B70: 11 0D 0C 09 05 01 02 06 0A 1A 0F 0E 0B 07 03 FF
+; 1B80: 14 13 FF 17 12 FF FF 10 57 6F 6C 66 32 30 32 36
+; 1B90: 76 30 31 31

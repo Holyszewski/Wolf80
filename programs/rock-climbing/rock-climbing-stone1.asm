@@ -1,4 +1,4 @@
-; Rock Climbing for the Stone 1, version 0.1.1: a port of Rock Climbing
+; Rock Climbing for the Stone 1, version 0.1.2: a port of Rock Climbing
 ; by Teruhisa Hishida (Chunichi Denko, 2016) from the ND8080.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -13,7 +13,7 @@
 ; Own multiplex, keyboard, PRNG and standard digits; no monitor calls or sound.
 ; The title scrolls at startup only. Falls remain visible for 0.5 s.
 ; Fix the original's missing winning hundreds digit: show 100-110 correctly.
-; RAM: code/tables/signature 1800h-1AC9h; variables 1ACAh-1AE0h.
+; RAM: code/tables/signature 1800h-1AA6h; variables 1AA7h-1ABDh.
 ; Stack: 1FA0h-1FBFh (SP=1FC0h); hand-entry bytes are in
 ; zadani/porty-her/rock-climbing-hotovo.md (outside the emulator repository).
 ; Start: Stone 1 or STONE-PMI monitor, Ex 1800 =. End: RE.
@@ -21,6 +21,7 @@
 ; Load every byte in that listing, then use the monitor command above.
 ;
 ; Versions:
+; 0.1.2  smaller code, the same behaviour
 ; 0.1.1  append the author and version signature to the assembled image
 ; 0.1.0  first version
 
@@ -42,11 +43,7 @@ START:  DI
         OUT 0F8h
         LXI H,STATE
         MVI B,END_RAM-STATE
-        XRA A
-INIT:   MOV M,A
-        INX H
-        DCR B
-        JNZ INIT
+        CALL ZERO
         LXI H,1
         SHLD RNG
         MVI A,0FFh
@@ -80,9 +77,9 @@ TITLE_LAST:
         LXI B,200
 TITLE_WAIT:
         CALL WAIT
-        LDA TITLE_OFFSET
-        INR A
-        STA TITLE_OFFSET
+        LXI H,TITLE_OFFSET
+        INR M
+        MOV A,M
         CPI 8
         JNZ TITLE_LOOP
         CALL CLEAR
@@ -90,14 +87,9 @@ TITLE_WAIT:
         CALL WAIT
 
 NEW_GAME:
-        LXI H,HEIGHTS
+        LXI H,HEIGHTS           ; heights, secured heights, the player
         MVI B,5
-        XRA A
-RESET_HEIGHTS:
-        MOV M,A
-        INX H
-        DCR B
-        JNZ RESET_HEIGHTS
+        CALL ZERO
 TURN:   XRA A
         STA CHOICE
         STA BLINK
@@ -114,15 +106,14 @@ MAIN:   CALL FRAME
         LDA CHOICE
         ORA A
         JNZ MAIN
-        LDA TICKS
-        DCR A
-        STA TICKS
+        LXI H,TICKS             ; every 100 ms the active height blinks
+        DCR M
         JNZ MAIN
-        MVI A,20
-        STA TICKS
-        LDA BLINK
+        MVI M,20
+        DCX H                   ; BLINK
+        MOV A,M
         XRI 1
-        STA BLINK
+        MOV M,A
         CALL DRAW
         JMP MAIN
 CHOOSE_UP:
@@ -173,9 +164,10 @@ FALL:   CALL PLAYER
         CALL DRAW
         LXI B,100
         CALL WAIT
-SWITCH: LDA ACTIVE
+SWITCH: LXI H,ACTIVE
+        MOV A,M
         XRI 1
-        STA ACTIVE
+        MOV M,A
         JMP TURN
 
 ; Ten full-display off/on cycles, then two seconds steady, then a new game.
@@ -184,7 +176,9 @@ WIN_LOOP:
         CALL CLEAR
         LXI B,20
         CALL WAIT
+        PUSH D
         CALL DRAW
+        POP D
         LXI B,20
         CALL WAIT
         DCR D
@@ -201,10 +195,7 @@ PLAYER: LDA ACTIVE
         RET
 
 ; Heights are binary internally; decimal conversion preserves the hundreds.
-DRAW:   PUSH B
-        PUSH D
-        PUSH H
-        CALL CLEAR
+DRAW:   CALL CLEAR              ; uses all registers
         LDA HEIGHTS
         LXI D,P1_DIGITS
         CALL NUMBER
@@ -233,9 +224,6 @@ DRAW_ACTIVE:
         INX D
         STAX D
 DRAW_DONE:
-        POP H
-        POP D
-        POP B
         RET
 NUMBER: MVI B,0
         CPI 100
@@ -269,18 +257,15 @@ PUT_DIGIT:
         INX D
         POP B
         RET
-CLEAR:  PUSH B
-        PUSH H
-        LXI H,BUFFER
+CLEAR:  LXI H,BUFFER
         MVI B,9
-        XRA A
+; B bytes from HL: 0
+ZERO:   XRA A
 CLEAR_LOOP:
         MOV M,A
         INX H
         DCR B
         JNZ CLEAR_LOOP
-        POP H
-        POP B
         RET
 
 ; A nonzero 16-bit maximal LFSR (x^16+x^5+x^3+x^2+1).
@@ -380,24 +365,24 @@ NEXT_COLUMN:
         MVI A,7Fh
         OUT 0F8h
 ; Require two equal frames, including release. A changed held key cannot repeat.
-        LDA CANDIDATE
+        LXI H,CANDIDATE         ; an event needs two equal scans
+        MOV A,M
         CMP D
-        MOV A,D
-        STA CANDIDATE
+        MOV M,D
+        INX H                   ; ARMED
         JNZ NO_EVENT
+        MOV A,D
         ORA A
         JNZ KEY_DOWN
-        MVI A,1
-        STA ARMED
+        MVI M,1                 ; all keys up: the next press counts
 NO_EVENT:
         XRA A
         JMP FRAME_DONE
 KEY_DOWN:
-        LDA ARMED
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        XRA A
-        STA ARMED
+        MVI M,0
         MOV A,D
 FRAME_DONE:
         POP H
@@ -412,7 +397,7 @@ KEYS:   DB 80h,84h,88h,91h,8Dh,8Ch,89h,85h,81h
         DB 82h,86h,8Ah,9Ah,8Fh,8Eh,8Bh,87h,83h
         DB 00h,94h,93h,00h,97h,92h,00h,00h,90h
 ; Final emitted bytes; uninitialized working RAM follows the signature.
-SIGNATURE: DB 'Wolf2026','v011'
+SIGNATURE: DB 'Wolf2026','v012'
 STATE:
 HEIGHTS: DS 2
 SAFE:   DS 2

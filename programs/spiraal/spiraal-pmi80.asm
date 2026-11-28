@@ -1,4 +1,4 @@
-; Spiraal for the PMI-80, version 0.1.1: a port of Spiraal by A. W. den Hartog
+; Spiraal for the PMI-80, version 0.1.2: a port of Spiraal by A. W. den Hartog
 ; (De 6502 Kenner 25, KIM Gebruikers Club Nederland, February 1983) from the KIM-1.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -15,10 +15,11 @@
 ; Cooperative audio edges can jitter during the fastest drawing updates.
 ; Target: PMI-80, Intel 8080 at 10 MHz / 9, factory or PMI-80 C monitor.
 ; Intel 8080 syntax for src/asm/asm8080.js; no monitor calls or Z80 extensions.
-; RAM: program 1C00h-1F00h; variables 1F30h-1F52h; stack 1F60h-1F7Fh.
+; RAM: program 1C00h-1EBCh; variables 1F30h-1F52h; stack 1F60h-1F7Fh.
 ; Start: EX 1C00 =. End: RE.
 ;
 ; Versions:
+; 0.1.2  smaller code, the same behaviour
 ; 0.1.1  append the Wolf2026v011 binary signature
 ; 0.1.0  first version
 
@@ -46,52 +47,38 @@ TCOPY:  MOV A,M
         JNZ TCOPY
 TITLE_WAIT: LXI H,2930
         CALL WAIT
-RELEASE: LXI H,9
-        CALL WAIT
-        LDA ANYKEY
-        ORA A
+RELEASE: CALL SCAN              ; the key that started the game must be up
         JNZ RELEASE
-READY:  LXI H,9
-        CALL WAIT
-        LDA ANYKEY
-        ORA A
+READY:  CALL SCAN               ; then any key starts the match
         JZ READY
 NEW_GAME: LXI SP,1F80h
-        MVI A,1
+        LXI H,0101h
+        SHLD LOCK               ; LOCK, EQLOCK
+        MOV A,H
         STA STARTED
-        STA LOCK
-        STA EQLOCK
-        XRA A
-        STA SCORE_L
-        STA SCORE_R
-        STA TONE_LEFT
-        STA TONE_PHASE
-        STA TONE_MASK
-        MVI A,0FFh
-        STA PLAYER
-        STA SPEED
+        LXI H,SCORE_L           ; both scores and the tone: 0
+        MVI B,5
+        CALL CLEARB
+        LXI H,0FFFFh
+        SHLD PLAYER             ; PLAYER, SPEED
 NEXT:   CALL CLEAR
-        LDA PLAYER
-        XRI 0FFh
-        STA PLAYER
-        ORA A
-        MVI A,0
-        JZ FIRST
-        MVI A,19
-FIRST:  STA SEGMENT
-        MVI A,20
-        STA REMAIN
-DRAW:   LDA SPEED
-        MOV L,A
+        LXI H,PLAYER            ; the other player: the left one draws from
+        MOV A,M                 ; segment 0 up, the right one from 19 down
+        CMA
+        MOV M,A
+        ANI 19
+        INX H
+        INX H
+        MOV M,A                 ; SEGMENT
+        INX H
+        MVI M,20                ; REMAIN
+DRAW:   LDA SPEED               ; max(2 S, 8) ticks
+        CPI 4
+        JNC DRAW_TICKS
+        MVI A,4
+DRAW_TICKS: MOV L,A
         MVI H,0
         DAD H
-        MOV A,L
-        CPI 8
-        JNC DRAW_WAIT
-        MOV A,H
-        ORA A
-        JNZ DRAW_WAIT
-        MVI L,8
 DRAW_WAIT: CALL DRAW_DELAY
 ADD_SEGMENT: LDA SEGMENT
         MOV E,A
@@ -107,18 +94,16 @@ ADD_SEGMENT: LDA SEGMENT
         DAD B
         ORA M
         MOV M,A
-        LDA REMAIN
-        DCR A
-        STA REMAIN
+        LXI H,REMAIN
+        DCR M
         JZ EARLY
+        DCX H                   ; SEGMENT
         LDA PLAYER
         ORA A
-        LDA SEGMENT
         JNZ BACKWARD
-        INR A
-        JMP ADVANCE
-BACKWARD: DCR A
-ADVANCE: STA SEGMENT
+        INR M
+        INR M
+BACKWARD: DCR M
         JMP DRAW
 ; The completed spiral must not be refreshed until after this test.
 EARLY:  CALL OWN
@@ -134,13 +119,7 @@ WINDOW: LXI H,13
         MVI A,1
         STA LOCK
         MVI A,80h
-        STA TONE_STEP
-        XRA A
-        STA TONE_PHASE
-        MVI A,40h
-        STA TONE_MASK
-        MVI A,60
-        STA TONE_LEFT
+        CALL TONE
         JMP NEXT
 LOSS:   MVI A,1
         STA LOCK
@@ -161,13 +140,7 @@ POINT:  MOV A,M
         LDA SCORE_R
         CALL DECIMAL
         MVI A,40h
-        STA TONE_STEP
-        XRA A
-        STA TONE_PHASE
-        MVI A,40h
-        STA TONE_MASK
-        MVI A,60
-        STA TONE_LEFT
+        CALL TONE
 SCORE_WAIT: LXI H,3063
         CALL WAIT
         MVI A,0FFh
@@ -175,6 +148,16 @@ SCORE_WAIT: LXI H,3063
         JMP NEXT
 
 ; Packed BCD, standard monitor digit shapes (including 0 and 7).
+; A tone of 30 ms: the speaker turns every slot (A = 80h) or every other.
+TONE:   LXI H,TONE_STEP
+        MOV M,A
+        DCX H
+        MVI M,40h               ; TONE_MASK: segment g off
+        DCX H
+        MVI M,0                 ; TONE_PHASE
+        DCX H
+        MVI M,60                ; TONE_LEFT, in slots
+        RET
 DECIMAL: MOV C,A
         RRC
         RRC
@@ -198,13 +181,19 @@ DIGIT:  PUSH H
         RET
 CLEAR:  LXI H,DISPLAY
         MVI B,9
-        XRA A
+CLEARB: XRA A                   ; B bytes from HL: 0
 CL:     MOV M,A
         INX H
         DCR B
         JNZ CL
         RET
 ; A reaction is consumed once; release of all keys rearms both players.
+; One scan of the nine columns. Z = 1: no key is down.
+SCAN:   LXI H,9
+        CALL WAIT
+        LDA ANYKEY
+        ORA A
+        RET
 OWN:    LDA LOCK
         ORA A
         JZ OWN_READY
@@ -222,8 +211,7 @@ LEFT_KEY: ANI 40h
 
 ; Debit CPU work between waits, in units of 1/125 of a 500-us slot.
 ; 118 units = 472 us (8080); H/L advance by 80h/40h per scan slot.
-REACTION_WAIT: MVI A,118
-        JMP DEBIT_WAIT
+REACTION_WAIT:
 DRAW_DELAY: MVI A,118
 DEBIT_WAIT: MOV B,A
         LDA FRACTION
@@ -242,11 +230,6 @@ DEBIT_WAIT: MOV B,A
         STA TONE_LEFT
 TONE_DEBIT_DONE: MOV A,C
 DEBIT_READY: STA FRACTION
-        JMP WAIT
-
-; Convert 512-us logical ticks to 500-us slots: N + floor(3*N/125).
-; Carry the division remainder across calls, avoiding cumulative rounding drift.
-; Drawing: max(2*S,8) ticks; reaction: 13; score: 3063; title: 2930.
 WAIT:   PUSH H
         DAD H
         POP D
@@ -255,16 +238,13 @@ WAIT:   PUSH H
         MOV C,A
         MVI B,0
         DAD B
-CONVERT: MOV A,H
-        ORA A
-        JNZ SUB125
-        MOV A,L
-        CPI 125
-        JC CONVERTED
-SUB125: LXI B,0FF83h
-        DAD B
+        LXI B,-125
+CONVERT: DAD B
         INX D
-        JMP CONVERT
+        JC CONVERT
+        DCX D
+        LXI B,125
+        DAD B
 CONVERTED: MOV A,L
         STA FRACTION
         LDA COLUMN
@@ -379,7 +359,7 @@ DIGITS: DB 3Fh,06h,5Bh,4Fh,66h,6Dh,7Dh,07h,7Fh,6Fh
 PATH_DIGIT: DB 7,6,5,4,3,2,2,2,3,4,5,6,7,7,7,6,5,4,3,2
 PATH_MASK: DB 1,1,1,1,1,1,20h,40h,40h,40h,40h,40h,40h,4,8,8,8,8,8,8
 ; Final initialized bytes identify the author, year and program version.
-SIGNATURE: DB 'Wolf2026','v011'
+SIGNATURE: DB 'Wolf2026','v012'
 CODE_END:
 
 VARS    EQU 1F30h

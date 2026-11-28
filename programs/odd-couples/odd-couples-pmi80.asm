@@ -1,4 +1,4 @@
-; Odd Couples for the PMI-80, version 0.1.1: a port of M. Kishida's NEC TK-80 game.
+; Odd Couples for the PMI-80, version 0.1.2: a port of M. Kishida's NEC TK-80 game.
 ; Source: SRA Microcomputer Club, Fukkatsu! TK-80 (ASCII, 2000);
 ; probably first published in Maikon Game 21 (1978; uncertain).
 ;
@@ -17,20 +17,19 @@
 ; Multiplex continues; segment g is forced off only during each tone.
 ; No monitor calls, Z80 extensions or parity-dependent arithmetic.
 ; Monitors: factory PMI-80 and PMI-80 C. Syntax: Intel 8080, Wolf80/TASM.
-; RAM: program 1C00h-1F2Dh, variables 1F70h-1F97h;
+; RAM: program 1C00h-1EE8h, variables 1F70h-1F97h;
 ; stack 1FB9h-1FD8h (SP=1FD9h). Start: = EX 1C00 =. End: RE.
 ;
 ; Versions:
+; 0.1.2  smaller code, the same behaviour
 ; 0.1.1  append the Wolf2026v011 binary signature
 ; 0.1.0  first version
 
 ; Approximately 5 ms per frame: dwell loop 15*N states on 8080,
 ; 14*N on Z80; nine slots plus scan, RNG and caller overhead.
 ; 300/50/200/80 frames: title first/step/last/blank; WIN_FRAMES: win.
-DWELL_COUNT: EQU 19
-
-; The HH sequence occupies about 100 ms of the two-second winning display.
-WIN_FRAMES: EQU 373
+DWELL_COUNT: EQU 27
+WIN_FRAMES: EQU 387
 
         ORG 1C00h
 START:  DI
@@ -47,10 +46,12 @@ START:  DI
         MVI A,0FFh
         STA RAW
         STA LOCK
-        LXI H,TITLE
-        SHLD TEXT
 TITLE_NEXT:
-        LHLD TEXT
+        LDA OFFSET              ; the window of the title
+        MOV E,A
+        MVI D,0
+        LXI H,TITLE
+        DAD D
         LXI D,DISPLAY+2
         MVI B,7
 TITLE_COPY:
@@ -70,15 +71,11 @@ TITLE_COPY:
         LXI B,200
 TITLE_WAIT:
         CALL WAIT_FRAMES
-        LDA OFFSET
-        INR A
-        STA OFFSET
+        LXI H,OFFSET
+        INR M
+        MOV A,M
         CPI 5
-        JZ TITLE_DONE
-        LHLD TEXT
-        INX H
-        SHLD TEXT
-        JMP TITLE_NEXT
+        JNZ TITLE_NEXT
 TITLE_DONE:
         CALL DARK
         LXI B,80
@@ -91,10 +88,8 @@ NEW_GAME:
         LXI H,BOARD
         MVI B,8
         CALL ZERO
-        XRA A
-        STA ATTEMPTS
-        MVI A,8
-        STA REMAIN
+        LXI H,0008h
+        SHLD REMAIN             ; REMAIN = 8, ATTEMPTS = 0
 ; One raw RAND7 iteration per multiplex frame, including rejected draws.
 SHUFFLE:
         CALL FRAME
@@ -108,18 +103,15 @@ SHUFFLE:
         MOV A,M
         ORA A
         JNZ SHUFFLE
-        PUSH H
-        LDA REMAIN
-        DCR A
-        STA REMAIN
-        MOV E,A
+        XCHG                    ; DE = the free square
+        LXI H,REMAIN
+        DCR M                   ; (Z is kept to the jump below)
+        MOV C,M
+        MVI B,0
         LXI H,SYMBOLS
-        DAD D
+        DAD B
         MOV A,M
-        POP H
-        MOV M,A
-        LDA REMAIN
-        ORA A
+        STAX D
         JNZ SHUFFLE
 CLEAR_SERIES:
         CALL DARK
@@ -136,11 +128,9 @@ NEXT_PAIR:
         DAA
         STA ATTEMPTS
 PLAY:   CALL FRAME
-        CPI 81h
-        JC PLAY
-        CPI 89h
+        SUI 81h                 ; keys 1..8 only
+        CPI 8
         JNC PLAY
-        SUI 81h
         MOV E,A
         MVI D,0
         LXI H,SEEN
@@ -152,19 +142,15 @@ PLAY:   CALL FRAME
         LXI H,BOARD
         DAD D
         MOV C,M
-        LXI H,POSITIONS
-        DAD D
-        MOV E,M
-        LXI H,DISPLAY
-        DAD D
+        CALL SQUARE
         MOV M,C
-        LDA SECOND
+        LXI H,SECOND
+        MOV A,M
         ORA A
         JNZ COMPARE
-        MOV A,C
-        STA FIRST
-        MVI A,1
-        STA SECOND
+        INR M                   ; SECOND = 1
+        INX H
+        MOV M,C                 ; FIRST
         JMP PLAY
 BAD_PAIR:
         CALL DARK      ; clear cards before the low beep starts
@@ -174,9 +160,8 @@ COMPARE:
         LDA FIRST
         CMP C
         JNZ BAD_PAIR
-        LDA PAIRS
-        DCR A
-        STA PAIRS
+        LXI H,PAIRS
+        DCR M
         JZ WON
         CALL BEEP_HIGH
         JMP NEXT_PAIR
@@ -194,44 +179,24 @@ WIN_WAIT:
         MOV A,B
         ORA C
         JNZ WIN_WAIT
-SCORE:  LXI H,DISPLAY
-        MVI B,9
-        CALL ZERO
-        LXI H,POSITIONS
-        MVI B,8
+SCORE:  CALL DARK
+        MVI B,7                 ; zeros on all eight squares
 SCORE_ZERO:
-        MOV E,M
-        MVI D,0
-        PUSH H
-        LXI H,DISPLAY
-        DAD D
-        MVI M,3Fh
-        POP H
-        INX H
+        MOV E,B
+        MVI A,3Fh
+        CALL PUT
         DCR B
-        JNZ SCORE_ZERO
-        LDA ATTEMPTS
-        ANI 0Fh
-        CALL DIGIT
-        MOV C,A
-        LDA POSITIONS+7
-        MOV E,A
-        LXI H,DISPLAY
-        DAD D
-        MOV M,C
+        JP SCORE_ZERO
+        LDA ATTEMPTS            ; the attempts, BCD, on the last two
+        MVI E,7
+        CALL PUT_DIGIT
         LDA ATTEMPTS
         RRC
         RRC
         RRC
         RRC
-        ANI 0Fh
-        CALL DIGIT
-        MOV C,A
-        LDA POSITIONS+6
-        MOV E,A
-        LXI H,DISPLAY
-        DAD D
-        MOV M,C
+        MVI E,6
+        CALL PUT_DIGIT
 SCORE_WAIT:
         CALL FRAME
         CPI 90h
@@ -239,11 +204,27 @@ SCORE_WAIT:
         CPI 94h
         JZ SCORE
         JMP SCORE_WAIT
-DIGIT:  LXI H,DIGITS
-        MOV E,A
-        MVI D,0
-        DAD D
+; The decimal digit in the low nibble of A on square E.
+PUT_DIGIT:
+        ANI 0Fh
+        ADI LOW(DIGITS)
+        MOV L,A
+        MVI A,0
+        ACI HIGH(DIGITS)
+        MOV H,A
         MOV A,M
+; Segments A on square E (0..7). Uses C, D, HL.
+PUT:    MOV C,A
+        CALL SQUARE
+        MOV M,C
+        RET
+; HL = the display cell of square E (0..7). D = 0.
+SQUARE: MVI D,0
+        LXI H,POSITIONS
+        DAD D
+        MOV E,M
+        LXI H,DISPLAY
+        DAD D
         RET
 DARK:   LXI H,DISPLAY
         MVI B,9
@@ -282,48 +263,43 @@ DWELL:  DCR B
         MVI A,7Fh
         OUT 0F8h
         IN 0FAh
-        MOV B,A
-        PUSH H
-        LXI H,KEYS
-        MVI D,0
-        DAD D
-        MOV A,B
-        ANI 40h
-        JNZ ROW_TWO
-        MOV A,C
-        CPI 0FFh
-        JNZ ROW_TWO
-        MOV C,M
-ROW_TWO:
-        LXI D,9
-        DAD D
-        MOV A,B
-        ANI 20h
-        JNZ ROW_THREE
-        MOV A,C
-        CPI 0FFh
-        JNZ ROW_THREE
-        MOV C,M
-ROW_THREE:
-        DAD D
-        MOV A,B
-        ANI 10h
-        JNZ KEY_DONE
-        MOV A,C
-        CPI 0FFh
-        JNZ KEY_DONE
-        MOV C,M
-KEY_DONE:
-        POP H
-        MOV A,L
-        SUI LOW(DISPLAY)
-        MOV E,A
+        CMA
+        ANI 70h
+        JZ SLOT_END
+        INR C
+        JNZ SLOT_SEEN           ; a key was seen already
+        ORA E                   ; its rows and column
+        MOV C,A
+        INR C
+SLOT_SEEN:
+        DCR C
 SLOT_END:
         INX H
         INR E
         MOV A,E
         CPI 9
         JNZ SLOT
+        MOV A,C
+        INR A
+        JZ KEY_DONE             ; no key
+        MOV A,C                 ; the key from the table: column, then the
+        ANI 0Fh                 ; lowest row (PC6, PC5, PC4)
+        MOV E,A
+        MVI D,0
+        LXI H,KEYS
+        DAD D
+        MVI E,9
+        MOV A,C
+        RLC
+        RLC
+        JC KEY_ROW
+        DAD D
+        RLC
+        JC KEY_ROW
+        DAD D
+KEY_ROW:
+        MOV C,M
+KEY_DONE:
         MOV A,C
         LXI H,RAW
         CMP M
@@ -384,7 +360,6 @@ SOUND_GAP:
         MOV C,A
         DCR B
         JNZ SOUND_GAP
-        JMP BEEP_HIGH
 BEEP_HIGH:
         MVI A,23
         STA TONE_DELAY
@@ -448,7 +423,7 @@ DIGITS: DB 3Fh,06h,5Bh,4Fh,66h,6Dh,7Dh,07h,7Fh,6Fh
 KEYS:   DB 80h,84h,88h,91h,8Dh,8Ch,89h,85h,81h
         DB 82h,86h,8Ah,9Ah,8Fh,8Eh,8Bh,87h,83h
         DB 0FFh,94h,93h,0FFh,97h,92h,0FFh,0FFh,90h
-        DB 'Wolf2026','v011'
+        DB 'Wolf2026','v012'
 CODE_END:
 VARS:   EQU 1F70h
 DISPLAY: EQU VARS

@@ -2,7 +2,7 @@
 
 *Česky: [níže](#cesky), nebo v souboru `CTIMNE.txt`.*
 
-**Version 0.1.0.** A clock showing hours, minutes and seconds as HH-MM-SS, small enough to type into RAM by hand: 93 bytes from 1C00. It can be corrected for the board's own crystal.
+**Version 0.1.1.** A clock showing hours, minutes and seconds as HH-MM-SS, small enough to type into RAM by hand: 92 bytes from 1C00. It can be corrected for the board's own crystal.
 
 | File | Monitor |
 |---|---|
@@ -25,7 +25,7 @@ The clock is made for the PMI-80's 8080 at 10 MHz / 9. A bigger clock for an EPR
 
 As typed in, the clock runs exactly at 10 MHz / 9. But no crystal is exactly 10 MHz, and an old one can be off by a few hundred millionths: then the clock gains or loses some seconds a day. The correction is for that.
 
-The last two bytes of the clock, at 1C5B and 1C5C, are the correction. It reads as a number with two decimals: `50 00` is 50.00, `70 81` is 70.81.
+The last two bytes of the clock, at 1C5A and 1C5B, are the correction. It reads as a number with two decimals: `50 00` is 50.00, `70 81` is 70.81.
 
 - **50.00** (`50 00`, as typed in) corrects nothing.
 - **Above 50** slows the clock down, for a board on which it gains.
@@ -41,7 +41,7 @@ The difference from 50 is in seconds a day: 70.81 makes the clock 20.81 seconds 
 4. Compare it with the accurate clock again. Write down how many seconds it is **ahead** (or **behind**) and how long it ran, in days (hours divided by 24).
 5. Divide the seconds by the days: that is how much it **gains a day** (or loses).
 6. The correction is the old one plus what it gains a day (minus what it loses), rounded to two decimals. Starting from `50 00`, that is 50 plus the gain.
-7. Stop the clock with `RE`, write the two bytes from 1C5B (`M 1C5B =`, then each byte and `=`), set the time again and start it as before.
+7. Stop the clock with `RE`, write the two bytes from 1C5A (`M 1C5A =`, then each byte and `=`), set the time again and start it as before.
 
 If the clock still gains or loses afterwards, repeat from step 4 and correct the correction the same way: add what it gains a day, subtract what it loses.
 
@@ -53,19 +53,19 @@ The correction can go from 00.00 to 99.99, that is from 50 seconds a day faster 
 
 - 163 ÷ 7.83 = 20.81 seconds a day gained
 - 50 + 20.81 = 70.81
-- at 1C5B write `70`, at 1C5C write `81`
+- at 1C5A write `70`, at 1C5B write `81`
 
 **A board on which it loses.** The clock is 9 seconds behind after 2 days.
 
 - 9 ÷ 2 = 4.5 seconds a day lost
 - 50 − 4.5 = 45.50
-- at 1C5B `45`, at 1C5C `50`
+- at 1C5A `45`, at 1C5B `50`
 
 **Fine tuning.** With 70.81 the clock still gains 1.2 seconds in 4 days.
 
 - 1.2 ÷ 4 = 0.30 seconds a day gained
 - 70.81 + 0.30 = 71.11
-- at 1C5B `71`, at 1C5C `11`
+- at 1C5A `71`, at 1C5B `11`
 
 ## How exact it gets
 
@@ -81,7 +81,7 @@ The clock waits by showing the time a fixed number of times through the monitor'
 
 ## Memory it uses
 
-The program at 1C00h–1C5Ch, the time at 1D00h–1D02h, the running sum at 1D03h–1D04h. The stack stays where the monitor left it.
+The program at 1C00h–1C5Bh, the time at 1D00h–1D02h, the running sum at 1D03h–1D04h. The stack stays where the monitor left it.
 
 ## Author and licence
 
@@ -93,7 +93,7 @@ Matěj "Wolf" Holyszewski, 2026; written with the help of AI. GPL-3.0-or-later. 
 
 # Hodiny pro PMI-80
 
-**Verze 0.1.0.** Hodiny, které ukazují hodiny, minuty a sekundy jako HH-MM-SS a jsou tak malé, že se dají do paměti RAM naťukat ručně: 93 bajtů od adresy 1C00. Dají se zkalibrovat podle krystalu konkrétní desky.
+**Verze 0.1.1.** Hodiny, které ukazují hodiny, minuty a sekundy jako HH-MM-SS a jsou tak malé, že se dají do paměti RAM naťukat ručně: 92 bajtů od adresy 1C00. Dají se zkalibrovat podle krystalu konkrétní desky.
 
 | Soubor | Monitor |
 |---|---|
@@ -116,7 +116,7 @@ Hodiny jsou určené pro PMI-80 s procesorem 8080 na 10 MHz / 9. Větší hodiny
 
 Tak, jak se hodiny naťukají, běží přesně pro 10 MHz / 9. Žádný krystal ale nemá přesně 10 MHz a starý může být vedle o pár set miliontin: hodiny se pak za den o několik sekund předběhnou nebo zpozdí. Na to je korekce.
 
-Korekce jsou poslední dva bajty programu, na adresách 1C5B a 1C5C. Čte se jako číslo se dvěma desetinnými místy: `50 00` je 50,00, `70 81` je 70,81.
+Korekce jsou poslední dva bajty programu, na adresách 1C5A a 1C5B. Čte se jako číslo se dvěma desetinnými místy: `50 00` je 50,00, `70 81` je 70,81.
 
 - **50,00** (`50 00`, jak je ve výpisu) neopravuje nic.
 - **Nad 50** hodiny zpomaluje, pro desku, na které se předbíhají.
@@ -132,7 +132,7 @@ Rozdíl od 50 je v sekundách za den: s 70,81 jdou hodiny o 20,81 sekundy za den
 4. Porovnej je znovu s přesnými hodinami. Zapiš si, o kolik sekund jsou **napřed** (nebo **pozadu**) a jak dlouho běžely, ve dnech (hodiny děleno 24).
 5. Vyděl sekundy dny: tolik se hodiny **předběhnou za den** (nebo zpozdí).
 6. Nová korekce je ta stará plus to, o co se hodiny za den předběhnou (minus to, o co se zpozdí), zaokrouhleno na dvě desetinná místa. Když začínáš z `50 00`, je to 50 plus předbíhání.
-7. Zastav hodiny klávesou `RE`, zapiš dva bajty od 1C5B (`M 1C5B =`, pak každý bajt a `=`), nastav znovu čas a spusť je jako předtím.
+7. Zastav hodiny klávesou `RE`, zapiš dva bajty od 1C5A (`M 1C5A =`, pak každý bajt a `=`), nastav znovu čas a spusť je jako předtím.
 
 Když se hodiny i potom předbíhají nebo zpožďují, opakuj postup od kroku 4 a korekci oprav stejně: přičti, o co se za den předběhnou, odečti, o co se zpozdí.
 
@@ -144,19 +144,19 @@ Korekce může být od 00,00 do 99,99, tedy od zrychlení o 50 sekund za den po 
 
 - 163 ÷ 7,83 = 20,81 sekundy za den napřed
 - 50 + 20,81 = 70,81
-- na 1C5B zapiš `70`, na 1C5C `81`
+- na 1C5A zapiš `70`, na 1C5B `81`
 
 **Deska, na které se zpožďují.** Hodiny jsou po 2 dnech o 9 sekund pozadu.
 
 - 9 ÷ 2 = 4,5 sekundy za den pozadu
 - 50 − 4,5 = 45,50
-- na 1C5B `45`, na 1C5C `50`
+- na 1C5A `45`, na 1C5B `50`
 
 **Doladění.** S korekcí 70,81 se hodiny za 4 dny předběhnou ještě o 1,2 sekundy.
 
 - 1,2 ÷ 4 = 0,30 sekundy za den napřed
 - 70,81 + 0,30 = 71,11
-- na 1C5B `71`, na 1C5C `11`
+- na 1C5A `71`, na 1C5B `11`
 
 ## Jak přesné to může být
 
@@ -172,7 +172,7 @@ Hodiny čekají tak, že čas ukážou pevně daným počtem průchodů zobrazov
 
 ## Využitá paměť
 
-Program na 1C00h–1C5Ch, čas na 1D00h–1D02h, průběžný součet na 1D03h–1D04h. Zásobník zůstává tam, kde ho nechal monitor.
+Program na 1C00h–1C5Bh, čas na 1D00h–1D02h, průběžný součet na 1D03h–1D04h. Zásobník zůstává tam, kde ho nechal monitor.
 
 ## Autor a licence
 

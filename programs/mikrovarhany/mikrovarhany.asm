@@ -4,7 +4,8 @@
 ; MIKROVARHANY - a one-voice micro organ for the PMI-80 with the factory monitor.
 ; Target: PMI-80, MHB8080A at 10 MHz / 9 = 1.111 MHz, factory monitor (uses DISP 0140h).
 ; Syntax: Intel 8080, documented instructions only.
-; RAM: program, variable and tables 1C00h-1D10h (273 bytes); stack from 1FD9h down (the monitor's).
+;
+; RAM: program and tables 1C00h-1CEAh (235 bytes); stack from 1FD9h down (the monitor's).
 ; Start: EX 1C00 =. End: RE.
 ;
 ; Keys 0-F play while held. The = key switches between two scales:
@@ -43,20 +44,23 @@ IDLE:   CALL DISP       ; show the text and wait for a key
         JZ SWITCH       ; = switches the scale
         JNC IDLE        ; other non-hex keys do nothing
         ANI 0Fh
-        ADD A
-        ADD A           ; four bytes per note
         MOV E,A
         MVI D,0
-        LHLD TABLE
+        LXI H,COLUMNS
         DAD D
         MOV A,M         ; select the key's column (and its digit, which stays dark)
         OUT PC
-        INX H
-        MOV E,M         ; row bit of the key
-        INX H
+        LHLD TABLE
+        DAD D
+        DAD D           ; two bytes per note
         MOV C,M         ; n1
         INX H
         MOV D,M         ; n2
+        MOV A,E         ; row bit of the key: PC6 for 0, 1, 4, 5, 8, 9, C, D, else PC5
+        ANI 02h
+        MVI E,40h
+        JZ TONE
+        MVI E,20h
 TONE:   MVI A,0FFh      ; PA6 = PA7 = 1: MG OUT low
         OUT PA
         MOV B,C
@@ -93,38 +97,41 @@ TABLE:  DW MAJOR
 TMAJOR: DB 19h,15h,0Ah,12h,1Ah,0Ah,1Bh,23h,19h,19h
 TSEMI:  DB 19h,13h,15h,14h,10h,11h,1Bh,23h,19h,19h
 
-; Per key 0-F: column select for PC0-3 (the PMI-80 sends the inverted column), row bit, n1, n2.
-MAJOR:  DB 0Fh,40h,140,139      ; 0  c1  261.63 Hz -> 261.25 Hz  -2.5 c
-        DB 07h,40h,125,123      ; 1  d1  293.66 Hz -> 293.32 Hz  -2.0 c
-        DB 0Fh,20h,111,109      ; 2  e1  329.63 Hz -> 329.90 Hz  +1.4 c
-        DB 07h,20h,105,103      ; 3  f1  349.23 Hz -> 348.53 Hz  -3.5 c
-        DB 0Eh,40h,93,91        ; 4  g1  392.00 Hz -> 392.90 Hz  +4.0 c
-        DB 08h,40h,83,81        ; 5  a1  440.00 Hz -> 439.52 Hz  -1.9 c
-        DB 0Eh,20h,73,72        ; 6  h1  493.88 Hz -> 495.37 Hz  +5.2 c
-        DB 08h,20h,69,68        ; 7  c2  523.25 Hz -> 523.37 Hz  +0.4 c
-        DB 0Dh,40h,62,60        ; 8  d2  587.33 Hz -> 585.41 Hz  -5.7 c
-        DB 09h,40h,55,53        ; 9  e2  659.26 Hz -> 658.24 Hz  -2.7 c
-        DB 0Dh,20h,52,50        ; A  f2  698.46 Hz -> 695.31 Hz  -7.8 c
-        DB 09h,20h,46,44        ; B  g2  783.99 Hz -> 783.58 Hz  -0.9 c
-        DB 0Ah,40h,41,39        ; C  a2  880.00 Hz -> 876.27 Hz  -7.4 c
-        DB 0Bh,40h,36,34        ; D  h2  987.77 Hz -> 993.84 Hz +10.6 c
-        DB 0Ah,20h,34,32        ; E  c3 1046.50 Hz -> 1050.20 Hz +6.1 c
-        DB 0Bh,20h,30,29        ; F  d3 1174.66 Hz -> 1165.91 Hz -12.9 c
+; Per key 0-F: column select for PC0-3 (the PMI-80 sends the inverted column).
+COLUMNS: DB 0Fh,07h,0Fh,07h,0Eh,08h,0Eh,08h,0Dh,09h,0Dh,09h,0Ah,0Bh,0Ah,0Bh
 
-SEMI:   DB 0Fh,40h,140,139      ; 0  c1    261.63 Hz -> 261.25 Hz -2.5 c
-        DB 07h,40h,132,131      ; 1  cis1  277.18 Hz -> 276.88 Hz -1.9 c
-        DB 0Fh,20h,125,123      ; 2  d1    293.66 Hz -> 293.32 Hz -2.0 c
-        DB 07h,20h,118,116      ; 3  dis1  311.13 Hz -> 310.54 Hz -3.3 c
-        DB 0Eh,40h,111,109      ; 4  e1    329.63 Hz -> 329.90 Hz +1.4 c
-        DB 08h,40h,105,103      ; 5  f1    349.23 Hz -> 348.53 Hz -3.5 c
-        DB 0Eh,20h,99,97        ; 6  fis1  369.99 Hz -> 369.39 Hz -2.9 c
-        DB 08h,20h,93,91        ; 7  g1    392.00 Hz -> 392.90 Hz +4.0 c
-        DB 0Dh,40h,88,86        ; 8  gis1  415.30 Hz -> 414.90 Hz -1.7 c
-        DB 09h,40h,83,81        ; 9  a1    440.00 Hz -> 439.52 Hz -1.9 c
-        DB 0Dh,20h,78,76        ; A  ais1  466.16 Hz -> 467.25 Hz +4.0 c
-        DB 09h,20h,73,72        ; B  h1    493.88 Hz -> 495.37 Hz +5.2 c
-        DB 0Ah,40h,69,68        ; C  c2    523.25 Hz -> 523.37 Hz +0.4 c
-        DB 0Bh,40h,65,64        ; D  cis2  554.37 Hz -> 554.72 Hz +1.1 c
-        DB 0Ah,20h,62,60        ; E  d2    587.33 Hz -> 585.41 Hz -5.7 c
-        DB 0Bh,20h,58,57        ; F  dis2  622.25 Hz -> 619.69 Hz -7.1 c
+; Per key 0-F of each scale: n1, n2.
+MAJOR:  DB 140,139    ; 0  c1  261.63 Hz -> 261.25 Hz  -2.5 c
+        DB 125,123    ; 1  d1  293.66 Hz -> 293.32 Hz  -2.0 c
+        DB 111,109    ; 2  e1  329.63 Hz -> 329.90 Hz  +1.4 c
+        DB 105,103    ; 3  f1  349.23 Hz -> 348.53 Hz  -3.5 c
+        DB 93,91    ; 4  g1  392.00 Hz -> 392.90 Hz  +4.0 c
+        DB 83,81    ; 5  a1  440.00 Hz -> 439.52 Hz  -1.9 c
+        DB 73,72    ; 6  h1  493.88 Hz -> 495.37 Hz  +5.2 c
+        DB 69,68    ; 7  c2  523.25 Hz -> 523.37 Hz  +0.4 c
+        DB 62,60    ; 8  d2  587.33 Hz -> 585.41 Hz  -5.7 c
+        DB 55,53    ; 9  e2  659.26 Hz -> 658.24 Hz  -2.7 c
+        DB 52,50    ; A  f2  698.46 Hz -> 695.31 Hz  -7.8 c
+        DB 46,44    ; B  g2  783.99 Hz -> 783.58 Hz  -0.9 c
+        DB 41,39    ; C  a2  880.00 Hz -> 876.27 Hz  -7.4 c
+        DB 36,34    ; D  h2  987.77 Hz -> 993.84 Hz +10.6 c
+        DB 34,32    ; E  c3 1046.50 Hz -> 1050.20 Hz +6.1 c
+        DB 30,29    ; F  d3 1174.66 Hz -> 1165.91 Hz -12.9 c
+
+SEMI:   DB 140,139    ; 0  c1    261.63 Hz -> 261.25 Hz -2.5 c
+        DB 132,131    ; 1  cis1  277.18 Hz -> 276.88 Hz -1.9 c
+        DB 125,123    ; 2  d1    293.66 Hz -> 293.32 Hz -2.0 c
+        DB 118,116    ; 3  dis1  311.13 Hz -> 310.54 Hz -3.3 c
+        DB 111,109    ; 4  e1    329.63 Hz -> 329.90 Hz +1.4 c
+        DB 105,103    ; 5  f1    349.23 Hz -> 348.53 Hz -3.5 c
+        DB 99,97    ; 6  fis1  369.99 Hz -> 369.39 Hz -2.9 c
+        DB 93,91    ; 7  g1    392.00 Hz -> 392.90 Hz +4.0 c
+        DB 88,86    ; 8  gis1  415.30 Hz -> 414.90 Hz -1.7 c
+        DB 83,81    ; 9  a1    440.00 Hz -> 439.52 Hz -1.9 c
+        DB 78,76    ; A  ais1  466.16 Hz -> 467.25 Hz +4.0 c
+        DB 73,72    ; B  h1    493.88 Hz -> 495.37 Hz +5.2 c
+        DB 69,68    ; C  c2    523.25 Hz -> 523.37 Hz +0.4 c
+        DB 65,64    ; D  cis2  554.37 Hz -> 554.72 Hz +1.1 c
+        DB 62,60    ; E  d2    587.33 Hz -> 585.41 Hz -5.7 c
+        DB 58,57    ; F  dis2  622.25 Hz -> 619.69 Hz -7.1 c
         END

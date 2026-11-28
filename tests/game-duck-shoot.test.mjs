@@ -33,15 +33,15 @@ function setup(board, fw, launchHoldMs = null) {
   for (const b of asm.blocks) {
     assert.ok(b.addr >= first && b.addr + b.bytes.length <= 0x1fa0);
   }
-  assert.match(data.toString('utf8'), /^; .*version 0.1.3:/m);
+  assert.match(data.toString('utf8'), /^; .*version 0.1.4:/m);
   assert.equal(asm.blocks.length, 1, 'the signed image must precede all DS buffers');
   const image = asm.blocks[0];
   const imageEnd = image.addr + image.bytes.length;
   assert.equal(imageEnd, s.IMAGE_END);
   assert.equal(imageEnd, s.SCREEN, 'no emitted bytes may follow the signature');
   assert.equal(s.SIGNATURE, imageEnd - 12);
-  assert.equal(Buffer.from(image.bytes.slice(-12)).toString('ascii'), 'Wolf2026v013',
-    'the image must end with the complete signature matching version 0.1.3');
+  assert.equal(Buffer.from(image.bytes.slice(-12)).toString('ascii'), 'Wolf2026v014',
+    'the image must end with the complete signature matching version 0.1.4');
   const m = fw.create(roms);
   const at = t => Math.round(t * profile.clockHz / 1000);
   const run = t => m.run(at(t));

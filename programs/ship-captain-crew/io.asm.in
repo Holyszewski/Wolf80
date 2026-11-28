@@ -1,32 +1,29 @@
 POLL:   PUSH D
         CALL SCAN
         MOV B,A
-        LDA LAST_RAW
-        CMP B
+        LXI H,LAST_RAW
+        CMP M
+        MOV M,A
+        INX H                   ; SAMPLES (the flags of the comparison stay)
         JZ SAME_RAW
-        MOV A,B
-        STA LAST_RAW
-        MVI A,3
-        STA SAMPLES
+        MVI M,3                 ; a change: three equal scans must follow
 SAME_RAW:
-        LDA SAMPLES
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        DCR A
-        STA SAMPLES
+        DCR M
         JNZ NO_EVENT
+        INX H                   ; ARMED
         MOV A,B
         INR A
         JNZ PRESSED
-        MVI A,1
-        STA ARMED
+        MVI M,1                 ; all keys up: the next press counts
         JMP NO_EVENT
 PRESSED:
-        LDA ARMED
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        XRA A
-        STA ARMED
+        MVI M,0
         MOV A,B
         JMP POLL_DONE
 NO_EVENT:
@@ -38,9 +35,9 @@ POLL_DONE:
 ; Active-low segment bytes always have PA7=0. Blank before changing columns.
 SCAN:   LXI H,RNG
         INR M
-        LDA TICKS
-        INR A
-        STA TICKS
+        DCX H
+        DCX H
+        INR M                   ; TICKS
         LXI H,DISPLAY
         MVI B,0
         MVI C,0FFh

@@ -1,5 +1,5 @@
-; Calibrated clock for the PMI-80 with the PMI-80 C monitor, version 0.1.0: hours, minutes and
-; seconds as HH-MM-SS, with a correction for the board's own crystal (93 bytes).
+; Calibrated clock for the PMI-80 with the PMI-80 C monitor, version 0.1.1: hours, minutes and
+; seconds as HH-MM-SS, with a correction for the board's own crystal (92 bytes).
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Matěj "Wolf" Holyszewski
@@ -12,9 +12,10 @@
 ; and the clock gains for as long as it is held.
 ; Start it with EX: the EX command blanks the display, which keeps the rightmost digit dark.
 ;
-; The correction is the last two bytes of the program, 1C5B-1C5C, in BCD as it reads. As
-; typed in, 50 00, it does nothing: a second is 1 111 111 states, exact with an exact crystal. Otherwise it
-; is 50.00 plus the seconds a day the clock then gains on the board (minus the seconds it loses),
+; The correction is the last two bytes of the program, 1C5A-1C5B, in BCD as it reads. As
+; typed in, 50 00, it does nothing: a second is 1 111 111 states on average, exact with an
+; exact crystal. Otherwise it is 50.00 plus the seconds a day the clock then gains on the
+; board (minus the seconds it loses),
 ; 00.00 to 99.99: a board on which it gains 20.81 s a day takes 70 81, one on which it loses
 ; 4.5 s takes 45 50. If this clock still gains or loses, add the seconds it gains a day
 ; (subtract those it loses). One step is 0.01 s a day; the range is -50 to +49.99 s a day
@@ -27,21 +28,24 @@
 ; in those seconds in which the correction, added to a running fraction at 1D03-1D04 (in
 ; BCD), passes 99.99; with 50.00 every other second, 1 111 111 states on average. One round
 ; of the main loop is 1668 states plus 450 rounds of the wait loop of 2464 states (DISP
-; without a key, CALL included, takes 2435). The increment has no conditional jumps, so the
-; seconds that carry into minutes, hours or a new day are as long as the others.
-; RAM: image 1C00h-1C5Ch, the time 1D00h-1D02h, the fraction 1D03h-1D04h (cleared at the
+; without a key, CALL included, takes 2435). The only conditional jump of the increment is
+; its loop over the three fields, which goes the same way every time, so the seconds that
+; carry into minutes, hours or a new day are as long as the others.
+; RAM: image 1C00h-1C5Bh, the time 1D00h-1D02h, the fraction 1D03h-1D04h (cleared at the
 ; start); 1FEEh (the monitor's breakpoint byte, harmless unless a breakpoint is set)
 ; receives a dash that is not shown; stack as the monitor left it (SP 1FD9h, 8 bytes used).
 ;
 ; Versions:
 ; 0.1.0  first version
+; 0.1.1  one byte shorter in the increment; the second has the same length; the correction
+;        moved from 1C5B-1C5C to 1C5A-1C5B, the same address under both monitors
 
 HEX2    EQU 00C6h       ; monitor: A -> the codes of its two hex digits at (BC), BC+2
 DISP    EQU 0140h       ; monitor: one scan of the display through the pointer 1FFCh (1FEFh)
 DASH    EQU 1Fh         ; the monitor's character code of a dash
 TIME    EQU 1D00h       ; hours, minutes, seconds in BCD
 FRAC    EQU 1D03h       ; the fraction of the correction, in BCD
-FINE0   EQU 50          ; rounds of the fine delay in every second, trimming it
+FINE0   EQU 52          ; rounds of the fine delay in every second, trimming it
 
         ORG 1C00h
 ; The limits of hours, minutes and seconds, 100h below the time they belong to. As
@@ -60,7 +64,6 @@ UNPACK: MVI A,DASH
         MOV A,M
         CALL HEX2
         INX H
-        MOV A,A         ; +5 states (15 in all), trimming the second
         MOV A,L
         CPI 3
         JNZ UNPACK
@@ -97,8 +100,8 @@ FINE:   DCR A
 
 ; Seconds, minutes, hours: add E+1 (1 or 0) in BCD, compare with the limit; at the limit the
 ; field becomes 00 and the next one gets 1.
-INC:    DCX H
-        MOV A,E         ; E = 00h: add 1; E = FFh: add nothing
+        DCX H
+INC:    MOV A,E         ; E = 00h: add 1; E = FFh: add nothing
         INR A
         ADD M
         DAA
@@ -110,9 +113,9 @@ INC:    DCX H
         MOV E,A         ; the carry into the next field
         ANA M
         MOV M,A         ; 00 at the limit
-        MOV A,L
-        ORA A
-        JNZ INC         ; until the hours (1D00h) are done
+        DCR L
+        JP INC          ; until the hours (1D00h) are done
+        MOV A,M         ; +7 states, trimming the second
         JMP LOOP
 
 ; The correction: 50.00 plus the seconds a day the clock with 50 00 gains on this board.

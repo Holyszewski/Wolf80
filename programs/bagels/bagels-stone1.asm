@@ -1,4 +1,4 @@
-; Bagels for the Stone 1, version 0.1.1: a port of Bagels by Jim Butterfield
+; Bagels for the Stone 1, version 0.1.2: a port of Bagels by Jim Butterfield
 ; (The First Book of KIM, Hayden 1977/78) from the KIM-1.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,11 +12,12 @@
 ; Changes: title, spaced layout, attempt counter, new-game timing seed, own I/O.
 ; Fix: the last position of the revealed solution is blank, not a stale score.
 ; Intel 8080 / project TASM syntax. Both Stone 1 and STONE-PMI monitors supported.
-; RAM: program 1800h-1B00h, variables 1B01h-1B2Bh.
+; RAM: program 1800h-1AE5h, variables 1AE6h-1B10h.
 ; Stack: 1FA0h-1FBFh (SP=1FC0h, descending).
 ; Start: EX 1800 =. End: RE. Manual entry bytes follow END.
 ;
 ; Versions:
+; 0.1.2  smaller code, the same behaviour
 ; 0.1.1  append the Wolf2026v011 image signature
 ; 0.1.0  first version
 
@@ -102,16 +103,14 @@ LETTER: MOV A,C
         LXI H,GUESS
         DAD D
         MOV M,C
-        PUSH D
         MOV A,C
-        CALL GLYPH
-        POP D
+        CALL GLYPH              ; (keeps DE)
         LXI H,DISPLAY+2
         DAD D
         MOV M,A
-        LDA POINTER
-        INR A
-        STA POINTER
+        LXI H,POINTER
+        INR M
+        MOV A,M
         CPI 4
         JNZ MAIN
         CALL SCORE
@@ -132,10 +131,8 @@ REVEAL_LOOP:
         INX D
         DCR B
         JNZ REVEAL_LOOP
-        MVI A,1Ch
-        STA DISPLAY+7
-        MVI A,7Fh
-        STA DISPLAY+8
+        LXI H,7F1Ch
+        SHLD DISPLAY+7          ; "u" and a dark digit
         MVI A,2
         STA STATE
         CALL LOCK
@@ -151,9 +148,9 @@ NEW_GUESS:
         XRA A
         STA STATE
         STA POINTER
-        LDA COUNT
-        DCR A
-        STA COUNT
+        LXI H,COUNT
+        DCR M
+        MOV A,M
         CALL GLYPH
         STA DISPLAY
         RET
@@ -338,34 +335,32 @@ POLL:   PUSH B
         PUSH D
         PUSH H
         CALL SCAN
-        STA RAW
+        LXI H,RAW
+        MOV M,A
         MOV B,A
-        LDA LAST_RAW
-        CMP B
+        INX H                   ; LAST_RAW
+        CMP M
+        MOV M,A
+        INX H                   ; SAMPLES (the flags of the comparison stay)
         JZ SAME_RAW
-        MOV A,B
-        STA LAST_RAW
-        MVI A,3
-        STA SAMPLES
+        MVI M,3                 ; a change: three equal scans must follow
 SAME_RAW:
-        LDA SAMPLES
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        DCR A
-        STA SAMPLES
+        DCR M
         JNZ NO_EVENT
+        INX H                   ; ARMED
         MOV A,B
         CPI 0FFh
         JNZ PRESSED
-        MVI A,1
-        STA ARMED
+        MVI M,1                 ; all keys up: the next press counts
         JMP NO_EVENT
 PRESSED:
-        LDA ARMED
+        MOV A,M
         ORA A
         JZ NO_EVENT
-        XRA A
-        STA ARMED
+        MVI M,0
         MOV A,B
         JMP POLL_DONE
 NO_EVENT:
@@ -440,7 +435,7 @@ KEYS:   DB 0,4,8,11h,0Dh,0Ch,9,5,1
         DB 2,6,0Ah,1Ah,0Fh,0Eh,0Bh,7,3
         DB 0FFh,14h,13h,0FFh,17h,12h,0FFh,0FFh,10h
 ; Final emitted bytes; runtime variables follow without stored initial values.
-IMAGE_SIGNATURE: DB 'Wolf2026','v011'
+IMAGE_SIGNATURE: DB 'Wolf2026','v012'
 CODE_END:
 VARS:
 SECRET: DS 4

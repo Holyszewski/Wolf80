@@ -21,7 +21,7 @@ test('Ship catalog names, hashes and standalone binary/HEX exports match the sou
   const readme = fs.readFileSync(new URL('programs/README.md', root), 'utf8');
   for (const p of entries) {
     assert.equal(p.name.cs, 'Loď, kapitán, posádka');
-    assert.equal(p.version, '0.1.0');
+    assert.equal(p.version, '0.1.1');
     assert.ok(p.help.cs.includes('SHIP') && p.help.en.includes('rounds'));
     const source = fs.readFileSync(new URL('programs/' + p.file, root));
     assert.ok(source.toString().includes('version ' + p.version));
@@ -30,9 +30,9 @@ test('Ship catalog names, hashes and standalone binary/HEX exports match the sou
     assert.deepEqual(a.errors, []);
     const bin = fs.readFileSync(new URL('programs/' + p.file.replace('.asm', '.bin'), root));
     assert.deepEqual([...bin], [...a.blocks[0].bytes]);
-    // The signature ends the image where RAM allows; the PMI-80 has no room for it.
-    if (p.board === 'pmi80') assert.ok(!bin.includes('Wolf'));
-    else assert.equal(bin.subarray(-12).toString('latin1'), 'Wolf2026v' + p.version.replaceAll('.', ''));
+    // The signature ends the image on every board; the PMI-80 image still ends below 1FCBh, the monitor's stack.
+    if (p.board === 'pmi80') assert.ok(a.blocks[0].addr + bin.length <= 0x1fcb);
+    assert.equal(bin.subarray(-12).toString('latin1'), 'Wolf2026v' + p.version.replaceAll('.', ''));
     const lines = fs.readFileSync(new URL('programs/' + p.file.replace('.asm', '.hex'), root), 'utf8').trim().split(/\r?\n/);
     const payload = [];
     for (const line of lines) {

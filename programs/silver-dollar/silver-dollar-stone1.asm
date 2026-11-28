@@ -1,4 +1,4 @@
-; Silver Dollar for the Stone 1, version 0.1.2: a port of Silver Dollar Game
+; Silver Dollar for the Stone 1, version 0.1.3: a port of Silver Dollar Game
 ; from the MK14 Manual (Science of Cambridge, 1978), probably by David Johnson-Davies.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -14,12 +14,13 @@
 ; random winning starts after the original first game, silent operation.
 ; Target monitors: Stone 1 and STONE-PMI. No monitor calls or Z80 instructions.
 ; Intel 8080 syntax for src/asm/asm8080.js; no parity-dependent arithmetic.
-; RAM: code/data 1800h-1B1Dh; variables 1F90h-1FA8h (25 bytes);
+; RAM: code/data 1800h-1B0Eh; variables 1F90h-1FA8h (25 bytes);
 ; stack reserved 1FB9h-1FD8h, SP=1FD9h (tested low-water mark 1FCFh).
 ; Manual-entry bytes: silver-dollar-hotovo.md.
 ; Start: EX 1800 =. End: RE. CPU/display checks are emulator tests only.
 ;
 ; Versions:
+; 0.1.3  smaller code, the same behaviour
 ; 0.1.2  append the Wolf2026v012 signature to the assembled image
 ; 0.1.1  announce a packed final position immediately after the player push
 ; 0.1.0  first version
@@ -384,35 +385,32 @@ SINGLE_KEY:
         MOV A,C
         CMP M
         MOV M,A
+        INX H                   ; STABLE (the flags of the comparison stay)
         JZ SAME_KEY
-        MVI A,0
-        STA STABLE
+        MVI M,0
 SAME_KEY:
-        LXI H,STABLE
         MOV A,M
         CPI 3
         JZ NO_EVENT
         INR M
         CPI 2
         JNZ NO_EVENT
+        INX H                   ; LOCK
         MOV A,C
         ORA A
         JZ RELEASED
         CPI 0FFh
         JZ CHORD
-        LDA LOCK
+        MOV A,M
         ORA A
         JNZ NO_EVENT
-        INR A
-        STA LOCK
+        INR M
         MOV A,C
         JMP EVENT_READY
-CHORD:  MVI A,1
-        STA LOCK
+CHORD:  MVI M,1
         JMP NO_EVENT
 RELEASED:
-        XRA A
-        STA LOCK
+        MOV M,A
 NO_EVENT:
         XRA A
 EVENT_READY:
@@ -450,7 +448,7 @@ YOU_LOSE: DB 00h,6Eh,3Fh,3Eh,00h,38h,5Ch,6Dh,79h
 KEYS:   DB 32,2,33, 34,35,4, 36,37,38, 39,40,7, 41,42,43
         DB 44,45,46, 47,48,49, 50,51,5, 6,3,1
 ; Final image bytes; variables below are allocated at runtime.
-SIGNATURE: DB 'Wolf2026','v012'
+SIGNATURE: DB 'Wolf2026','v013'
 CODE_END:
 DWELL_COUNT EQU 128
 VARS:   EQU 1F90h

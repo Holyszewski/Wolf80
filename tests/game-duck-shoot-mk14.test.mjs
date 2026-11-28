@@ -113,7 +113,7 @@ for (const [board, suffix, origin] of variants) {
     assert.equal(s.FLASH, 0x1f90);
     assert.ok(s.VARIABLE_END <= s.FLASH);
     assert.equal(s.DATA_END, s.FLASH + 9);
-    assert.match(source, /version 0\.1\.3:/);
+    assert.match(source, /version 0\.1\.4:/);
     if (board === 'pmi80') assert.ok((s.MASKS & 255) <= 247, 'bitmap lookup does not cross a page');
     for (const b of a.blocks) { assert.ok(b.addr >= origin); assert.ok(b.addr + b.bytes.length <= s.IMAGE_END); }
     assert.doesNotMatch(source, /\b(?:JPE|JPO|CPE|CPO|RPE|RPO|HLT)\b/);
@@ -124,7 +124,7 @@ for (const [board, suffix, origin] of variants) {
     const version = source.match(/version (\d+)\.(\d+)\.(\d+):/);
     assert.ok(version);
     const signature = Buffer.from(`Wolf2026v${version.slice(1).join('')}`, 'ascii');
-    assert.equal(signature.toString('ascii'), 'Wolf2026v013');
+    assert.equal(signature.toString('ascii'), 'Wolf2026v014');
     const blocks = [...a.blocks].sort((left, right) => left.addr - right.addr);
     const last = blocks.at(-1);
     assert.ok(last && last.bytes.length >= signature.length);

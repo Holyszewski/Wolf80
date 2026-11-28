@@ -137,7 +137,7 @@
       "file": "ship-captain-crew/ship-captain-crew-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "Matěj \"Wolf\" Holyszewski",
       "help": {
         "cs": "Původně kostková hra, zde pro 1 až 9 hráčů, kteří se střídají u jedné klávesnice. Hraje se na pevný počet kol a body ze všech kol se sčítají. V každém kole je třeba nejdříve hodit šestku (loď), pětku (kapitána) a čtyřku (posádku); zbylé dvě kostky jsou náklad a jejich součet jsou body. Po nápisu SHIP zvolte číslicí počet hráčů (PLAYErS, 1–9) a pak počet kol (roundS, 1–8). V každém kole máte nejvýš tři hody klávesou <kbd>=</kbd>. Šestka, pak pětka a pak čtyřka se samy odkládají doleva a mohou padnout i v jednom hodu; pětka se ale počítá až po šestce a čtyřka až po pětce. Jakmile máte všechny tři, můžete klávesou <kbd>S</kbd> přijmout aktuální náklad a ukončit svůj tah, nebo zbývající hody využít k pokusu o získání lepšího nákladu; pozor, můžete si tak i pohoršit. Bez celé trojice je kolo za nula bodů. Displej zleva: číslo hráče, počítadlo hodů, pět kostek (před hodem pomlčky) a vpravo hráčův průběžný součet bodů ze všech kol (00–96). Číslo hráče, odložené kostky a součet blikají. Po tahu zabliká náklad, přičte se a zabliká nový součet; pak je na řadě další hráč. Klávesa <kbd>A</kbd> ukáže asi na 2 s blikající r a číslo kola. Na konci se ukáže End, uprostřed číslo vítěze (0 = remíza) a vpravo jeho vítězný součet bodů. <kbd>=</kbd> začne novou partii se stejným nastavením, <kbd>F</kbd> partii opustí a vrátí volbu hráčů a kol. Bez zvuku. Konec <kbd>RE</kbd>.\n\nPůvod: Loď, kapitán, posádka (anglicky Ship, Captain and Crew) je tradiční kostková hra. Implementace pro PMI-80, Savia-84 a Stone 1 v rámci projektu Wolf80.",
@@ -184,20 +184,17 @@
       "id": "wumpus-pmi80",
       "name": "Wumpus",
       "board": "pmi80",
-      "firmware": [
-        "factory"
-      ],
       "file": "wumpus/wumpus-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": {
         "cs": "Stan Ockers podle hry Gregoryho Yoba; port projekt Wolf80",
         "en": "Stan Ockers after Gregory Yob's game; ported by the Wolf80 project"
       },
       "help": {
-        "cs": "Lov Wumpuse v 16 jeskyních číslovaných 0–F; z každé vedou čtyři chodby. Po názvu WUMPUS hru spustíte libovolnou klávesou. Zpráva YOU ARE IN 9 – TUNNELS LEAD TO 68AC (jste v jeskyni 9, chodby vedou do 6, 8, A a C) roluje po znacích přes devět číslic, jeden krok za čtvrt sekundy, a během rolování klávesy neberou. Pak zůstane svítit konec zprávy se čtyřmi sousedními jeskyněmi: stiskem čísla jedné z nich se tam přesunete. Varování o sousední jeskyni: WUMPUS CLOSE (Wumpus je blízko), PIT CLOSE (jáma), BATS CLOSE (netopýři). Netopýři vás odnesou jinam (SUPERBAT SNATCH), jáma znamená konec (YYIIEEE FELL IN PIT), a když vejdete k Wumpusovi, probudíte ho: jednou ze čtyř vás sní (HA HA WUMPUS GOT YOU), jinak uteče (OOPS – BUMPED A WUMPUS). Máte tři plechovky uspávacího plynu: <kbd>=</kbd> a číslo sousední jeskyně (ROOM? = kam) hodí plechovku tam; hod nejde zrušit. Trefíte-li Wumpuse, vyhráváte (GREAT – YOU GET A HUG FROM WUMPUS); jinak se Wumpus přesune, případně až k vám (MISSED – ONLY 2 CANS LEFT). Do jeskyně s plynem nesmíte (GAS IN ROOM); po třetí netrefě je konec (OUT OF GAS). Prohra končí zprávou YOU LOSE dokola. Jiné klávesy znovu přehrají zprávu o poloze. Texty jsou anglicky jako v originále. Novou hru začnete klávesou <kbd>RE</kbd> a spuštěním programu znovu. Jen s továrním monitorem.\n\nPůvod: Hunt the Wumpus napsal v BASICu Gregory Yob; vyšla roku 1973 v časopise People's Computer Company a stala se jednou z prvních rozšířených počítačových her o průzkumu jeskyní. Pro KIM-1, jednodeskový počítač firmy MOS Technology s procesorem 6502, ji upravil Stan Ockers a vyšla v knize The First Book of KIM (Jim Butterfield, Stan Ockers a Eric Rehnke, Hayden, 1977/78); vešla se i s texty do 1 KiB paměti a na šest číslic, po kterých texty rolují. Programy z knihy autoři uvolnili bez autorských omezení. Pro PMI-80 ji projekt Wolf80 napsal znovu, co nejblíž originálu. Oproti originálu zobrazuje úvodní název a už první hra má náhodné rozmístění hráče, Wumpuse, jam a netopýrů, překlep na neplatnou klávesu už hráče nepřesune, texty rolují přes devět číslic místo šesti a písmena U a W vypadají trochu jinak.",
-        "en": "Hunt the Wumpus in 16 caves numbered 0–F, with four tunnels from each. After the title WUMPUS, any key starts the game. The message YOU ARE IN 9 – TUNNELS LEAD TO 68AC scrolls by one character at a time across the nine digits, one step every quarter of a second, and keys are ignored while it scrolls. Then the end of the message stays lit with the four neighbouring caves: press the number of one of them to go there. Warnings about a neighbouring cave: WUMPUS CLOSE, PIT CLOSE, BATS CLOSE. Bats carry you elsewhere (SUPERBAT SNATCH), a pit is the end (YYIIEEE FELL IN PIT), and walking into the Wumpus wakes him: one time in four he eats you (HA HA WUMPUS GOT YOU), otherwise he runs off (OOPS – BUMPED A WUMPUS). You have three cans of sleeping gas: <kbd>=</kbd> and the number of a neighbouring cave (ROOM? asks where) throws a can there; a throw cannot be cancelled. Hit the Wumpus and you win (GREAT – YOU GET A HUG FROM WUMPUS); otherwise he moves, perhaps into your cave (MISSED – ONLY 2 CANS LEFT). You must not enter a gassed cave (GAS IN ROOM); the third miss ends the game (OUT OF GAS). A loss ends with YOU LOSE, repeated. Other keys replay the message about where you are. The texts are in English, as in the original. For a new game press <kbd>RE</kbd> and start the program again. Factory monitor only.\n\nOrigin: Hunt the Wumpus was written in BASIC by Gregory Yob, printed in 1973 in People's Computer Company, and became one of the first widely copied computer cave-exploring games. Stan Ockers adapted it for the KIM-1, MOS Technology's single-board 6502 computer; it was published in The First Book of KIM (Jim Butterfield, Stan Ockers and Eric Rehnke, Hayden, 1977/78), and with all its text it fits into 1 KiB of memory and six digits, over which the messages scroll. The book's authors released its programs without copyright restrictions. The Wolf80 project rewrote it for the PMI-80, keeping as close to the original as it could. Unlike the original, it shows a title, and even the first game places the player, the Wumpus, the pits and the bats at random; a mistyped key no longer moves the player, the texts scroll across nine digits instead of six, and the letters U and W look a little different."
+        "cs": "Lov Wumpuse v 16 jeskyních číslovaných 0–F; z každé vedou čtyři chodby. Po názvu WUMPUS hru spustíte libovolnou klávesou. Zpráva YOU ARE IN 9 – TUNNELS LEAD TO 68AC (jste v jeskyni 9, chodby vedou do 6, 8, A a C) roluje po znacích přes devět číslic, jeden krok za čtvrt sekundy, a během rolování klávesy neberou. Pak zůstane svítit konec zprávy se čtyřmi sousedními jeskyněmi: stiskem čísla jedné z nich se tam přesunete. Varování o sousední jeskyni: WUMPUS CLOSE (Wumpus je blízko), PIT CLOSE (jáma), BATS CLOSE (netopýři). Netopýři vás odnesou jinam (SUPERBAT SNATCH), jáma znamená konec (YYIIEEE FELL IN PIT), a když vejdete k Wumpusovi, probudíte ho: jednou ze čtyř vás sní (HA HA WUMPUS GOT YOU), jinak uteče (OOPS – BUMPED A WUMPUS). Máte tři plechovky uspávacího plynu: <kbd>=</kbd> a číslo sousední jeskyně (ROOM? = kam) hodí plechovku tam; hod nejde zrušit. Trefíte-li Wumpuse, vyhráváte (GREAT – YOU GET A HUG FROM WUMPUS); jinak se Wumpus přesune, případně až k vám (MISSED – ONLY 2 CANS LEFT). Do jeskyně s plynem nesmíte (GAS IN ROOM); po třetí netrefě je konec (OUT OF GAS). Prohra končí zprávou YOU LOSE dokola. Jiné klávesy znovu přehrají zprávu o poloze. Texty jsou anglicky jako v originále. Novou hru začnete klávesou <kbd>RE</kbd> a spuštěním programu znovu. Běží s továrním monitorem i s monitorem PMI-80 C a žádnou jejich rutinu nevolá.\n\nPůvod: Hunt the Wumpus napsal v BASICu Gregory Yob; vyšla roku 1973 v časopise People's Computer Company a stala se jednou z prvních rozšířených počítačových her o průzkumu jeskyní. Pro KIM-1, jednodeskový počítač firmy MOS Technology s procesorem 6502, ji upravil Stan Ockers a vyšla v knize The First Book of KIM (Jim Butterfield, Stan Ockers a Eric Rehnke, Hayden, 1977/78); vešla se i s texty do 1 KiB paměti a na šest číslic, po kterých texty rolují. Programy z knihy autoři uvolnili bez autorských omezení. Pro PMI-80 ji projekt Wolf80 napsal znovu, co nejblíž originálu. Oproti originálu zobrazuje úvodní název a už první hra má náhodné rozmístění hráče, Wumpuse, jam a netopýrů, překlep na neplatnou klávesu už hráče nepřesune, texty rolují přes devět číslic místo šesti.",
+        "en": "Hunt the Wumpus in 16 caves numbered 0–F, with four tunnels from each. After the title WUMPUS, any key starts the game. The message YOU ARE IN 9 – TUNNELS LEAD TO 68AC scrolls by one character at a time across the nine digits, one step every quarter of a second, and keys are ignored while it scrolls. Then the end of the message stays lit with the four neighbouring caves: press the number of one of them to go there. Warnings about a neighbouring cave: WUMPUS CLOSE, PIT CLOSE, BATS CLOSE. Bats carry you elsewhere (SUPERBAT SNATCH), a pit is the end (YYIIEEE FELL IN PIT), and walking into the Wumpus wakes him: one time in four he eats you (HA HA WUMPUS GOT YOU), otherwise he runs off (OOPS – BUMPED A WUMPUS). You have three cans of sleeping gas: <kbd>=</kbd> and the number of a neighbouring cave (ROOM? asks where) throws a can there; a throw cannot be cancelled. Hit the Wumpus and you win (GREAT – YOU GET A HUG FROM WUMPUS); otherwise he moves, perhaps into your cave (MISSED – ONLY 2 CANS LEFT). You must not enter a gassed cave (GAS IN ROOM); the third miss ends the game (OUT OF GAS). A loss ends with YOU LOSE, repeated. Other keys replay the message about where you are. The texts are in English, as in the original. For a new game press <kbd>RE</kbd> and start the program again. It runs with the factory monitor and with the PMI-80 C monitor and calls none of their routines.\n\nOrigin: Hunt the Wumpus was written in BASIC by Gregory Yob, printed in 1973 in People's Computer Company, and became one of the first widely copied computer cave-exploring games. Stan Ockers adapted it for the KIM-1, MOS Technology's single-board 6502 computer; it was published in The First Book of KIM (Jim Butterfield, Stan Ockers and Eric Rehnke, Hayden, 1977/78), and with all its text it fits into 1 KiB of memory and six digits, over which the messages scroll. The book's authors released its programs without copyright restrictions. The Wolf80 project rewrote it for the PMI-80, keeping as close to the original as it could. Unlike the original, it shows a title, and even the first game places the player, the Wumpus, the pits and the bats at random; a mistyped key no longer moves the player, the texts scroll across nine digits instead of six."
       }
     },
     {
@@ -207,7 +204,7 @@
       "file": "bagels/bagels-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "Jim Butterfield; port projekt Wolf80",
         "en": "Jim Butterfield; ported by the Wolf80 project"
@@ -225,7 +222,7 @@
       "file": "rock-climbing/rock-climbing-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "Teruhisa Hišida podle knihy Kóičiho Kišidy; port projekt Wolf80",
         "en": "Teruhisa Hishida after Kōichi Kishida's book; ported by the Wolf80 project"
@@ -243,7 +240,7 @@
       "file": "odd-couples/odd-couples-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "M. Kišida, SRA Microcomputer Club; port projekt Wolf80",
         "en": "M. Kishida, SRA Microcomputer Club; ported by the Wolf80 project"
@@ -261,7 +258,7 @@
       "file": "duck-shoot/duck-shoot-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "cs": "Acorn Computers (příručka System 1, 1979); port projekt Wolf80",
         "en": "Acorn Computers (System 1 manual, 1979); ported by the Wolf80 project"
@@ -279,7 +276,7 @@
       "file": "duck-shoot-mk14/duck-shoot-mk14-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "cs": "Science of Cambridge (příručka MK14, 1978); port projekt Wolf80",
         "en": "Science of Cambridge (MK14 manual, 1978); ported by the Wolf80 project"
@@ -297,7 +294,7 @@
       "file": "spiraal/spiraal-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "A. W. den Hartog; port projekt Wolf80",
         "en": "A. W. den Hartog; ported by the Wolf80 project"
@@ -315,7 +312,7 @@
       "file": "silver-dollar/silver-dollar-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "cs": "nejspíš David Johnson-Davies (příručka MK14, 1978); port projekt Wolf80",
         "en": "probably David Johnson-Davies (MK14 manual, 1978); ported by the Wolf80 project"
@@ -385,7 +382,7 @@
       "file": "ship-captain-crew/ship-captain-crew-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "Matěj \"Wolf\" Holyszewski",
       "help": {
         "cs": "Původně kostková hra, zde pro 1 až 9 hráčů, kteří se střídají u jedné klávesnice. Hraje se na pevný počet kol a body ze všech kol se sčítají. V každém kole je třeba nejdříve hodit šestku (loď), pětku (kapitána) a čtyřku (posádku); zbylé dvě kostky jsou náklad a jejich součet jsou body. Po nápisu SHIP zvolte číslicí počet hráčů (PLAYErS, 1–9) a pak počet kol (roundS, 1–8). V každém kole máte nejvýš tři hody klávesou <kbd>dA</kbd>. Šestka, pak pětka a pak čtyřka se samy odkládají doleva a mohou padnout i v jednom hodu; pětka se ale počítá až po šestce a čtyřka až po pětce. Jakmile máte všechny tři, můžete klávesou <kbd>–S</kbd> přijmout aktuální náklad a ukončit svůj tah, nebo zbývající hody využít k pokusu o získání lepšího nákladu; pozor, můžete si tak i pohoršit. Bez celé trojice je kolo za nula bodů. Displej zleva: číslo hráče, počítadlo hodů, pět kostek (před hodem pomlčky) a vpravo hráčův průběžný součet bodů ze všech kol (00–96). Číslo hráče, odložené kostky a součet blikají. Po tahu zabliká náklad, přičte se a zabliká nový součet; pak je na řadě další hráč. Klávesa <kbd>A</kbd> ukáže asi na 2 s blikající r a číslo kola. Na konci se ukáže End, uprostřed číslo vítěze (0 = remíza) a vpravo jeho vítězný součet bodů. <kbd>dA</kbd> začne novou partii se stejným nastavením, <kbd>F</kbd> partii opustí a vrátí volbu hráčů a kol. Bez zvuku. Konec <kbd>Reset</kbd>. Doporučen devítimístný displej.\n\nPůvod: Loď, kapitán, posádka (anglicky Ship, Captain and Crew) je tradiční kostková hra. Implementace pro PMI-80, Savia-84 a Stone 1 v rámci projektu Wolf80.",
@@ -433,7 +430,7 @@
       "file": "wumpus/wumpus-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "cs": "Stan Ockers podle hry Gregoryho Yoba; port projekt Wolf80",
         "en": "Stan Ockers after Gregory Yob's game; ported by the Wolf80 project"
@@ -450,7 +447,7 @@
       "file": "bagels/bagels-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "Jim Butterfield; port projekt Wolf80",
         "en": "Jim Butterfield; ported by the Wolf80 project"
@@ -467,7 +464,7 @@
       "file": "rock-climbing/rock-climbing-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "Teruhisa Hišida podle knihy Kóičiho Kišidy; port projekt Wolf80",
         "en": "Teruhisa Hishida after Kōichi Kishida's book; ported by the Wolf80 project"
@@ -484,7 +481,7 @@
       "file": "odd-couples/odd-couples-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "M. Kišida, SRA Microcomputer Club; port projekt Wolf80",
         "en": "M. Kishida, SRA Microcomputer Club; ported by the Wolf80 project"
@@ -501,7 +498,7 @@
       "file": "duck-shoot/duck-shoot-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "cs": "Acorn Computers (příručka System 1, 1979); port projekt Wolf80",
         "en": "Acorn Computers (System 1 manual, 1979); ported by the Wolf80 project"
@@ -518,7 +515,7 @@
       "file": "duck-shoot-mk14/duck-shoot-mk14-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "cs": "Science of Cambridge (příručka MK14, 1978); port projekt Wolf80",
         "en": "Science of Cambridge (MK14 manual, 1978); ported by the Wolf80 project"
@@ -535,7 +532,7 @@
       "file": "spiraal/spiraal-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "A. W. den Hartog; port projekt Wolf80",
         "en": "A. W. den Hartog; ported by the Wolf80 project"
@@ -552,7 +549,7 @@
       "file": "silver-dollar/silver-dollar-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "cs": "nejspíš David Johnson-Davies (příručka MK14, 1978); port projekt Wolf80",
         "en": "probably David Johnson-Davies (MK14 manual, 1978); ported by the Wolf80 project"
@@ -625,7 +622,7 @@
       "file": "ship-captain-crew/ship-captain-crew-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "Matěj \"Wolf\" Holyszewski",
       "help": {
         "cs": "Původně kostková hra, zde pro 1 až 9 hráčů, kteří se střídají u jedné klávesnice. Hraje se na pevný počet kol a body ze všech kol se sčítají. V každém kole je třeba nejdříve hodit šestku (loď), pětku (kapitána) a čtyřku (posádku); zbylé dvě kostky jsou náklad a jejich součet jsou body. Po nápisu SHIP zvolte číslicí počet hráčů (PLAYErS, 1–9) a pak počet kol (roundS, 1–8). V každém kole máte nejvýš tři hody klávesou <kbd>=</kbd>. Šestka, pak pětka a pak čtyřka se samy odkládají doleva a mohou padnout i v jednom hodu; pětka se ale počítá až po šestce a čtyřka až po pětce. Jakmile máte všechny tři, můžete klávesou <kbd>S</kbd> přijmout aktuální náklad a ukončit svůj tah, nebo zbývající hody využít k pokusu o získání lepšího nákladu; pozor, můžete si tak i pohoršit. Bez celé trojice je kolo za nula bodů. Displej zleva: číslo hráče, počítadlo hodů, pět kostek (před hodem pomlčky) a vpravo hráčův průběžný součet bodů ze všech kol (00–96). Číslo hráče, odložené kostky a součet blikají. Po tahu zabliká náklad, přičte se a zabliká nový součet; pak je na řadě další hráč. Klávesa <kbd>A</kbd> ukáže asi na 2 s blikající r a číslo kola. Na konci se ukáže End, uprostřed číslo vítěze (0 = remíza) a vpravo jeho vítězný součet bodů. <kbd>=</kbd> začne novou partii se stejným nastavením, <kbd>F</kbd> partii opustí a vrátí volbu hráčů a kol. Bez zvuku. Konec <kbd>RE</kbd>.\n\nPůvod: Loď, kapitán, posádka (anglicky Ship, Captain and Crew) je tradiční kostková hra. Implementace pro PMI-80, Savia-84 a Stone 1 v rámci projektu Wolf80.",
@@ -673,7 +670,7 @@
       "file": "wumpus/wumpus-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "cs": "Stan Ockers podle hry Gregoryho Yoba; port projekt Wolf80",
         "en": "Stan Ockers after Gregory Yob's game; ported by the Wolf80 project"
@@ -690,7 +687,7 @@
       "file": "bagels/bagels-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "Jim Butterfield; port projekt Wolf80",
         "en": "Jim Butterfield; ported by the Wolf80 project"
@@ -707,7 +704,7 @@
       "file": "rock-climbing/rock-climbing-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "Teruhisa Hišida podle knihy Kóičiho Kišidy; port projekt Wolf80",
         "en": "Teruhisa Hishida after Kōichi Kishida's book; ported by the Wolf80 project"
@@ -724,7 +721,7 @@
       "file": "odd-couples/odd-couples-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "M. Kišida, SRA Microcomputer Club; port projekt Wolf80",
         "en": "M. Kishida, SRA Microcomputer Club; ported by the Wolf80 project"
@@ -741,7 +738,7 @@
       "file": "duck-shoot/duck-shoot-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "cs": "Acorn Computers (příručka System 1, 1979); port projekt Wolf80",
         "en": "Acorn Computers (System 1 manual, 1979); ported by the Wolf80 project"
@@ -758,7 +755,7 @@
       "file": "duck-shoot-mk14/duck-shoot-mk14-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "cs": "Science of Cambridge (příručka MK14, 1978); port projekt Wolf80",
         "en": "Science of Cambridge (MK14 manual, 1978); ported by the Wolf80 project"
@@ -775,7 +772,7 @@
       "file": "spiraal/spiraal-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "cs": "A. W. den Hartog; port projekt Wolf80",
         "en": "A. W. den Hartog; ported by the Wolf80 project"
@@ -792,7 +789,7 @@
       "file": "silver-dollar/silver-dollar-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "cs": "nejspíš David Johnson-Davies (příručka MK14, 1978); port projekt Wolf80",
         "en": "probably David Johnson-Davies (MK14 manual, 1978); ported by the Wolf80 project"

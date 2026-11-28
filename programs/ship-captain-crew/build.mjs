@@ -7,11 +7,10 @@ import { toIntelHex } from '../../src/machine/memfile.js';
 const dir = new URL('./', import.meta.url);
 const template = fs.readFileSync(new URL('game.asm.in', dir), 'utf8');
 const io = fs.readFileSync(new URL('io.asm.in', dir), 'utf8');
-// The maintainer's signature ends the image where RAM allows; the PMI-80's 1 KiB has no room for it.
-const signature = "; The program's signature: Wolf, the year it was made and its version.\nSIGNATURE: DB 'Wolf2026','v010'";
-const noSignature = '; No room for the Wolf2026 signature in the PMI-80 RAM: the monitor stack reaches 1FCBh.';
+// The maintainer's signature ends the image on every board; on the PMI-80 it must still end below 1FCBh (the monitor's stack).
+const signature = "; The program's signature: Wolf, the year it was made and its version.\nSIGNATURE: DB 'Wolf2026','v011'";
 for (const [suffix, board, origin, dwell, cwr, invert, sign] of [
-  ['pmi80', 'PMI-80, factory or PMI-80 C monitor', '1C00h', 21, '8Ah', '        CMA', noSignature],
+  ['pmi80', 'PMI-80, factory or PMI-80 C monitor', '1C00h', 21, '8Ah', '        CMA', signature],
   ['savia', 'Savia-84, factory monitor, nine digits', '1800h', 55, '88h', '', signature],
   ['stone1', 'Stone 1, Stone or STONE-PMI monitor', '1800h', 55, '88h', '        CMA', signature],
 ]) {

@@ -1,4 +1,4 @@
-; Duck Shoot (MK14) for the Stone 1, version 0.1.3: a new port of the
+; Duck Shoot (MK14) for the Stone 1, version 0.1.4: a new port of the
 ; MK14 manual game (Science of Cambridge, 1978), attributed to David
 ; Johnson-Davies by the specification; attribution not independently verified.
 ;
@@ -11,19 +11,19 @@
 ; Positions run from 0 at the left to 7 at the right, reversing MK14 numbering.
 ; Ducks fly left and wrap every 87 ms, as on the MK14 (SC/MP II microcycle = 4
 ; crystal periods); no score, acceleration or game over.
-; Added: scrolling dUCH ShOOt title (H replaces K) and a release interlock.
+; Added: scrolling dUCH ShOOt title (H replaces K), release interlock.
 ; Target: Stone 1 or STONE-PMI monitor, 2 MHz. No monitor calls or randomness.
 ; Intel 8080 syntax, asm8080.js. Start: Ex 1800 =. End: RE.
-; RAM: code/tables 1800h..19FEh, screen 1A17h..1A1Fh.
-; Variables: 19FFh..1A0Ah; shot counters 1F90h..1F98h.
-; Signature: 1A0Bh..1A16h (Wolf2026v013).
+; RAM: code and tables 1800h..197Bh; variables 197Ch..1981h;
+; signature (Wolf2026v014) 1982h..198Dh; screen 198Eh..1996h;
+; shot counters 1F90h..1F98h.
 ; Stack: 1FA0h..1FBFh, initial SP=1FC0h.
-; Verification and timing report: zadani/porty-her/duck-shoot-mk14-hotovo.md.
 ;
 ; Every fresh 0..7 press adds segment d at its fixed target for 100 ms.
 ; Indicators are independent; even a shot blocked by the move limit flashes.
 ;
 ; Versions:
+; 0.1.4  smaller code, the same behaviour
 ; 0.1.3  ducks move every 87 ms, as on the MK14 (SC/MP II microcycle = 4 crystal periods)
 ; 0.1.2  append the Wolf2026v012 signature before uninitialized storage
 ; 0.1.1  add a 100 ms shot indicator without pausing flight
@@ -32,31 +32,32 @@
 PA      EQU 0F8h
 PC      EQU 0FAh
 CWR     EQU 0FBh
-FRAME_DELAY EQU 114
+SLOT_DELAY EQU 121      ; completes a display slot to 1 ms
+MOVE_TIME EQU 172       ; 87 ms in half milliseconds, trimmed for the redraw
+
         ORG 1800h
 START:  DI
         LXI SP,1FC0h
         MVI A,8Ah
         OUT CWR
-        XRA A
-        STA LOCK
-        STA OFFSET
-        STA SHOT
+        LXI H,0
+        SHLD OFFSET             ; OFFSET, LOCK
         LXI H,FLASH
-        MVI B,9
-FCLEAR: MOV M,A
-        INX H
-        DCR B
-        JNZ FCLEAR
+        CALL CLEAR9
         CALL CLEAR
-RELEASE: CALL FRAME
-        LDA ANYKEY
+RELEASE: CALL FRAME             ; the key that started the game must be up
+        LDA LOCK
         ORA A
         JNZ RELEASE
+
+; The title scrolls through four windows of seven characters.
 TITLELOOP: CALL CLEAR
         LDA OFFSET
         MOV E,A
         MVI D,0
+        LXI H,TITLETIME
+        DAD D
+        MOV C,M                 ; frames this window stays
         LXI H,TITLE
         DAD D
         LXI D,SCREEN+2
@@ -67,65 +68,51 @@ COPY:   MOV A,M
         INX D
         DCR B
         JNZ COPY
-        LXI H,250
-        LDA OFFSET
-        ORA A
-        JNZ LASTWIN
-        LXI H,1500
-LASTWIN: CPI 3
-        JNZ TITLEWAIT
-        LXI H,1000
+        MOV A,C
 TITLEWAIT: CALL WAIT
-        LDA OFFSET
-        INR A
-        STA OFFSET
+        LXI H,OFFSET
+        INR M
+        MOV A,M
         CPI 4
         JNZ TITLELOOP
         CALL CLEAR
-        LXI H,400
+        MVI A,45                ; 400 ms dark
         CALL WAIT
-NEW:    MVI A,80h
+
+NEW:    MVI A,80h               ; one duck at the right
         STA DUCKS
-        LXI H,172
+        LXI H,MOVE_TIME
         SHLD TIMER
         CALL DRAW
-MAIN:   CALL FRAME
-        LXI D,-18
+MAIN:   CALL FRAME              ; 9 ms; A = a fresh key
+        PUSH PSW
+        LXI D,-18               ; in half milliseconds
         CALL CLOCK
-        LDA KEY
+        POP PSW
         CPI 8
         JNC MAIN
-        MOV B,A
-        ADI 91h
+        MOV B,A                 ; a shot at 0..7: its digit (1..8) flashes d
+        ADI LOW(FLASH)+1
         MOV L,A
-        MVI H,1Fh
-        MVI M,200
-        LDA SHOT
+        MVI H,HIGH(FLASH)
+        MVI M,200               ; for 100 ms
+        LXI H,SHOT
+        MOV A,M
         ORA A
-        JNZ MAIN
-        MVI A,1
-        STA SHOT
-        MOV C,A
-        INR B
-BIT:    MOV A,C
-        RLC
+        JNZ MAIN                ; one shot per move
+        INR M
+        INR B                   ; A = 1 << key
+        STC
+BIT:    RAL
         DCR B
-        JZ BITDONE
-        MOV C,A
-        JMP BIT
-BITDONE: RRC
-        MOV B,A
-        LDA DUCKS
-        ANA B
-        STA HIT
-        LDA DUCKS
-        XRA B
-        STA DUCKS
+        JNZ BIT
+        LXI H,DUCKS             ; a hit removes the duck, a miss adds one
+        XRA M
+        MOV M,A
         CALL DRAW
         JMP MAIN
 
 ; DE is a negative count of half milliseconds. Keep the fractional remainder.
-; The normal frame accounts for eighteen half-millisecond units.
 CLOCK:  LHLD TIMER
         DAD D
         SHLD TIMER
@@ -133,168 +120,136 @@ CLOCK:  LHLD TIMER
         MOV A,H
         ORA L
         RNZ
-MOVE:   LXI D,172        ; 87 ms in half milliseconds, trimmed for redraw/dispatch overhead
+MOVE:   LXI D,MOVE_TIME
         DAD D
         SHLD TIMER
-        LDA DUCKS
+        LXI H,DUCKS             ; all ducks one place to the left, with wrap
+        MOV A,M
         RRC
-        STA DUCKS
-        XRA A
-        STA SHOT
-        CALL DRAW
-        RET
+        MOV M,A
+        INX H
+        MVI M,0                 ; SHOT: the next shot is free
+; Duck bits 0..7 are digits 1..8.
 DRAW:   CALL CLEAR
         LDA DUCKS
-        MOV C,A
-        LXI H,SCREEN+1
-        MVI B,8
-DRAWLOOP: MOV A,C
-        RRC
-        MOV C,A
-        MVI A,0
+        LXI H,SCREEN+8
+DRAWLOOP: ORA A
+        RZ
+        ADD A
         JNC DRAWNEXT
-        MVI A,61h
-DRAWNEXT: MOV M,A
-        INX H
-        DCR B
-        JNZ DRAWLOOP
-        RET
+        MVI M,61h
+DRAWNEXT: DCX H
+        JMP DRAWLOOP
+
 CLEAR:  LXI H,SCREEN
-        MVI E,9
+CLEAR9: MVI E,9
         XRA A
 CLS:    MOV M,A
         INX H
         DCR E
         JNZ CLS
         RET
-WAIT:   SHLD TITLETIME
-WAITLOOP: CALL FRAME
-        LHLD TITLETIME
-        LXI D,-9
-        DAD D
-        SHLD TITLETIME
-        JC WAITLOOP
+
+; Show the screen for A frames of 9 ms.
+WAIT:
+WAITLOOP: PUSH PSW
+        CALL FRAME
+        POP PSW
+        DCR A
+        JNZ WAITLOOP
         RET
 
-; All matrix columns, including controls, participate in the release interlock.
+; One scan of the nine digits, 1 ms each, reading the keys of each column.
+; Returns A = the key pressed since the last scan with no key down, FFh
+; otherwise (all matrix columns, controls included, take part in this release
+; interlock). Uses all registers.
 FRAME:  LXI H,SCREEN
-        LXI D,0
-        MVI C,0
-        MVI A,0FFh
-        STA KEY
-        STA CANDIDATE
-        XRA A
-        STA ANYKEY
+        LXI B,KEYS
+        LXI D,0FF00h            ; D = the first key found, E = column
 FLOOP:  CALL SLOT
+        MOV A,D
+        INR A
+        JNZ FNEXT               ; a key was found already
         IN PC
         ANI 70h
         CPI 70h
         JZ FNEXT
-        MOV B,A
-        MVI A,1
-        STA ANYKEY
-        LDA CANDIDATE
-        CPI 0FFh
-        JNZ FNEXT
-        PUSH H
-        LXI H,KEY0
-        MOV A,B
-        ANI 40h
-        JZ FOUND
-        LXI H,KEY1
-        MOV A,B
-        ANI 20h
-        JZ FOUND
-        LXI H,KEY2
-FOUND:  DAD D
-        MOV A,M
-        STA CANDIDATE
-        POP H
-FNEXT:  INX H
+        PUSH B                  ; the lowest row wins: PC6, PC5, PC4
+        RLC
+        RLC
+        JNC FOUND
+        INX B
+        RLC
+        JNC FOUND
+        INX B
+FOUND:  LDAX B
+        MOV D,A
+        POP B
+FNEXT:  INX B
+        INX B
+        INX B
+        INX H
         INR E
         MOV A,E
         CPI 9
         JNZ FLOOP
-        LDA ANYKEY
+        LXI H,LOCK
+        MOV A,D
+        INR A
+        JZ FREE                 ; no key down
+        MOV A,M
+        MVI M,1
         ORA A
-        JZ UNLOCK
-        LDA LOCK
-        ORA A
-        RNZ
-        MVI A,1
-        STA LOCK
-        LDA CANDIDATE
-        STA KEY
+        MOV A,D
+        RZ                      ; a fresh press
+        JMP FNONE
+FREE:   MOV M,A
+FNONE:  MVI A,0FFh
         RET
-UNLOCK: STA LOCK
-        RET
+
+; Digit E shows (HL) for 1 ms. While its shot counter runs (18 half
+; milliseconds less per scan), segment d is lit too. Keeps BC, DE, HL.
 SLOT:   XRA A
-        OUT PC
+        OUT PC                  ; no digit selected
+        PUSH H
+        MVI H,HIGH(FLASH)
+        MOV A,E
+        ORI LOW(FLASH)
+        MOV L,A
+        MOV A,M
+        SUI 18
+        JNC SLOT1
+        XRA A
+SLOT1:  MOV M,A
+        POP H
+        ORA A
         MOV A,M
         CMA
-        ANI 7Fh
-        CALL MARK18
-        ORA D
-        ORA C
+        JZ SLOT2
+        ANI 77h                 ; segment d
+SLOT2:  ANI 7Fh
         OUT PA
         MOV A,E
         CMA
         OUT PC
-        MVI A,FRAME_DELAY
-SW:     DCR A
-        JNZ SW
-        MVI A,0
-        NOP
-        NOP
-        NOP
+        MVI A,SLOT_DELAY
+SLOT3:  DCR A
+        JNZ SLOT3
         RET
 
-; Per-digit half-millisecond countdowns, sampled once per full scan.
-; Preserve the pixel and registers: overlay d only while the counter remains live.
-MARK18: PUSH B
-        MVI B,18
-        JMP MARK
-MARK:   PUSH H
-        PUSH PSW
-        MVI H,1Fh
-        MOV A,E
-        ORI 90h
-        MOV L,A
-        MOV A,M
-        SUB B
-        JNC MCOUNT
-        XRA A
-MCOUNT: MOV M,A
-        ORA A
-        JZ MOFF
-        POP PSW
-        ANI 77h
-        JMP MDONE
-MOFF:   POP PSW
-        NOP
-        NOP
-        NOP
-        NOP
-MDONE:  POP H
-        POP B
-        RET
-KEY0:   DB 0,4,88h,91h,8Dh,8Ch,89h,5,1
-KEY1:   DB 2,6,8Ah,9Ah,8Fh,8Eh,8Bh,7,3
-KEY2:   DB 0FEh,94h,93h,0FEh,97h,92h,0FEh,0FEh,90h
+; Keys by column, three rows each (PC6, PC5, PC4); only 0..7 shoot.
+KEYS:   DB 0,2,0FEh, 4,6,94h, 88h,8Ah,93h, 91h,9Ah,0FEh, 8Dh,8Fh,97h
+        DB 8Ch,8Eh,92h, 89h,8Bh,0FEh, 5,7,0FEh, 1,3,90h
 TITLE:  DB 5Eh,3Eh,39h,76h,00h,6Dh,74h,3Fh,3Fh,78h
+TITLETIME: DB 167,28,28,112     ; 1500, 250, 250 and 1000 ms
 CODE_END:
-DUCKS:  DB 80h
-TIMER:  DW 172
-TITLETIME: DW 0
-OFFSET: DB 0
-LOCK:   DB 0
-ANYKEY: DB 0
-CANDIDATE: DB 0FFh
-KEY:    DB 0FFh
-SHOT:   DB 0
-HIT:    DB 0
+DUCKS:  DB 80h                  ; bit n = a duck at position n
+SHOT:   DB 0                    ; (after DUCKS) 1: this move had its shot
+TIMER:  DW MOVE_TIME            ; half milliseconds to the next move
+OFFSET: DB 0                    ; title window
+LOCK:   DB 0                    ; (after OFFSET) 1: a key is held
 ; Final emitted bytes; only uninitialized storage follows.
-SIGNATURE: DB 'Wolf2026','v013'
+SIGNATURE: DB 'Wolf2026','v014'
 IMAGE_END:
 SCREEN: DS 9
 VARIABLE_END:
