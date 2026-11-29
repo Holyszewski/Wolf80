@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.0 – 2026-11-29
+
 - Extras: the clock for an EPROM, 0.4.0: it asks only for the time and starts on the `=` that confirms it (no correction, no `StArt =`). While the clock runs, `M` shows the time to set again, and the clock goes on until `=` sets it; `C` shows the correction as `50-00-CAL`, and its digits can be typed there without stopping the clock; `A` shows the alarm as `B` does.
 - Extras: the calibrated clock 0.1.1 is one byte shorter (92 bytes) and its second has the same length; the correction is now at 1C5A-1C5B under both monitors (it was 1C5B-1C5C).
 - Wumpus for the PMI-80, 0.2.1: a message that another one follows stands for about 0.6 s at its beginning and 1.2 s at its end, so a short warning (PIT CLOSE) can be read before the next message replaces it (where a key is awaited there is no pause); YOU LOSE stands still, it used to step one place to and fro; the hug message begins with one space, not five.
