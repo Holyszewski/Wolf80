@@ -1,4 +1,4 @@
-; Wumpus for the Savia-84, version 0.1.3: a port of Wumpus by Stan Ockers
+; Wumpus for the Savia-84, version 0.1.4: a port of Wumpus by Stan Ockers
 ; (The First Book of KIM, Hayden, 1977/78) from the KIM-1.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,13 +12,15 @@
 ; Changes: own I/O, 252 ms scrolling, hold any key for 5x speed, TICK seed mixing.
 ; Changes: added title, restart and throw cancellation; invalid keys cannot move you.
 ; Preserved: hidden Wumpus, bat transport into gas, and "ONLY 1 CANS LEFT".
-; RAM: code/tables 1800h-1D10h, font/signature 1E00h-1E4Bh; variables 1F00h-1F27h.
+; RAM: code/tables 1800h-1CC5h, font/signature 1E00h-1E4Bh; variables 1F00h-1F27h.
 ; Stack: 1F80h-1FBFh, SP=1FC0h. No monitor calls; factory Savia monitor supported.
 ; Intel 8080 / project TASM syntax, no Z80 extensions. Start: Ex 1800 dA. End: Reset.
 ; Manual entry: assemble this source; load every addressed byte from the listing at 1800h
 ; and 1E00h (hex bytes, no relocation). Entry bytes: F3 31 C0 1F 3E 88 D3 FB.
 ;
 ; Versions:
+; 0.1.4  a key press stirs both bytes of the scan counter into the generator and runs it
+;        sixteen times, so the first layout after a start no longer comes out in a row
 ; 0.1.3  W is the small u (c,d,e) as in the original KIM-1 game, no longer f,b,g,d
 ; 0.1.2  hold last windows too; W uses f,b,g,d; append Wolf2026v012 signature
 ; 0.1.1  hold the first window of every message for 1.5 seconds (5x faster with a key)
@@ -283,12 +285,19 @@ SHIFT:  MOV A,M
         MOV M,D
         MOV A,D
         RET
+; SEED: at a key press, the scans counted so far are added to the first two bytes of the
+; generator, which then runs sixteen times so that they reach all five. A state of five FFh
+; would repeat itself for ever, so it is broken.
 SEED:   LHLD TICK
-        MOV A,H
-        ADD L
+        XCHG
+        LHLD RNG
+        DAD D
+        SHLD RNG
+        MVI C,16
+SEED1:  CALL RANDOM             ; (keeps C)
+        DCR C
+        JNZ SEED1
         LXI H,RNG
-        ADD M
-        MOV M,A
         MVI B,5
 SEED_CHECK:
         MOV A,M
@@ -534,7 +543,7 @@ FONT:   DB 7Fh,08h,03h,46h,21h,06h,0Eh,42h
         DB 40h,79h,24h,30h,19h,12h,02h,78h
         DB 00h,10h,7Fh,7Fh,7Fh,7Fh,7Fh,2Ch
 FONT_END:
-SIGNATURE: DB 'Wolf2026','v013'
+SIGNATURE: DB 'Wolf2026','v014'
 IMAGE_END:
 
 ; Variables are not emitted: persistent RNG survives a monitor reset/reload.

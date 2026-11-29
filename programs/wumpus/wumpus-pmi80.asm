@@ -1,4 +1,4 @@
-; Wumpus for the PMI-80, factory or PMI-80 C monitor, version 0.2.0: a port of Wumpus by Stan Ockers
+; Wumpus for the PMI-80, factory or PMI-80 C monitor, version 0.2.1: a port of Wumpus by Stan Ockers
 ; (The First Book of KIM, Hayden, 1977/78) from the KIM-1, closer to the original than the
 ; Savia-84 / Stone 1 version.
 ;
@@ -14,9 +14,12 @@
 ; Sixteen caves, two pits, two bats and three cans of mood-change gas, as in the original.
 ; Hex keys: move to a neighbouring cave, or aim a can at one. =: throw a can (the original's PC).
 ; The original's 6 digits are 9 here: the text scrolls in a 9-character window, one step per
-; 252 ms, and the last window stays until the key press. Keys are ignored while it scrolls.
+; 252 ms. A message that another one follows stands at its beginning for about 0.6 s and at
+; its end for about 1.2 s more; where a key is awaited the message scrolls at once, its last
+; window stays until the key press, and the key counts as soon as the scrolling ends. Keys
+; are ignored while a message scrolls or stands.
 ; Messages, cave map, random generator and rules are the original's. No sound, no
-; hold at the start or end of a message, no fast scrolling, no cancelling of a throw, no restart:
+; fast scrolling, no cancelling of a throw, no restart:
 ; RE, then EX 1C00 =, begins a new game (the random generator survives in RAM).
 ; Deviations: a title (WUMPUS) that waits for any key and stirs the waiting time into the
 ; generator; 9-character window; a key that is not a neighbouring cave changes nothing; the
@@ -32,6 +35,10 @@
 ; Start: EX 1C00 =. End: RE.
 ;
 ; Versions:
+; 0.2.1  a message that another one follows stands for about 0.6 s at its beginning and
+;        1.2 s at its end, so that a short warning can be read; YOU LOSE stands still (it
+;        used to step to and fro); the hug message begins with one space, not five, and
+;        BATS CLOSE ends without one
 ; 0.2.0  independent of the monitor: own display scan, key reading and character table (970 B instead of
 ;        867 B); U has all five segments and 9 its bottom segment as in the original KIM-1 game;
 ;        the 12-byte signature no longer fits below 1FCBh, so there is none
@@ -49,10 +56,9 @@ START:  DI
         LXI SP,STACK_TOP
         MVI A,8Ah       ; PA out, PB in, PC0-3 out, PC4-7 in
         OUT 0FBh
-        LXI H,TITLE     ; the title stays until a key: KEY first waits for the final =
-        SHLD VPTR       ; to be released, then counts the scans until the press into the generator
-        CALL KEY
-        CALL RELEASE    ; the key that started the game must not count as a move
+        LXI H,TITLE     ; the title stays until a key: KEY first waits for the final = to be
+        CALL ASK        ; released, then counts the scans until the press into the generator
+                        ; (the key does not count as a move: the next KEY waits for its release)
 ; A fresh layout is drawn backwards from the second bat to the player; all six differ.
         LXI H,PLAYER
         MVI B,9
@@ -73,6 +79,7 @@ PLACE:  PUSH H
 
 ; Warn for each neighbour, last to first. The highest hazard index wins.
 TURN:   LDA PLAYER
+        STA CAVE
         CALL NEIGHBOURS
         LXI D,ADJ
         MVI B,4
@@ -101,11 +108,8 @@ NEXT:   POP H
         CPI LOW(ADJ)
         DCX H
         JNZ WARN
-ROOM:   LDA PLAYER
-        STA CAVE
-        LXI H,ROOM_TEXT
-        CALL SHOW
-        CALL KEY
+ROOM:   LXI H,ROOM_TEXT
+        CALL ASK
         CPI 10h         ; = throws a can
         JZ AIM
         CALL VALID
@@ -140,8 +144,7 @@ BATS:   LXI H,SNATCH
         JMP TURN
 
 AIM:    LXI H,QUERY
-        CALL SHOW
-        CALL KEY
+        CALL ASK
         CALL VALID
         JNZ AIM
         MOV D,A
@@ -260,10 +263,21 @@ RANDOM1: DCX H
         MOV A,E
         RET
 
-; SHOW: scroll the text at HL through the nine-character window, 252 ms per step. DISP reads
-; the tenth code too, so every text ends with FFh, and the last window stays on the display.
+; SHOW: for a message that another one follows. The first window of the text at HL stands
+; for 256 scans (about 0.6 s), then the text scrolls (SCROLL) and its last window stands for
+; 512 scans more, about 1.2 s.
 SHOW:   SHLD VPTR
-SHOW1:  MVI B,STEP_SCANS
+        MVI B,0
+        CALL SHOW2
+SHOW3:  CALL DISP       ; (B is 0 here: 256 rounds of two scans)
+        CALL DISP
+        DCR B
+        JNZ SHOW3
+        RET
+; SCROLL: scroll the text at HL through the nine-character window, 252 ms per step. Every text
+; ends with FFh; the last window stays on the display.
+SCROLL: SHLD VPTR
+        MVI B,STEP_SCANS
 SHOW2:  CALL DISP
         DCR B
         JNZ SHOW2
@@ -276,7 +290,7 @@ SHOW2:  CALL DISP
         POP H
         INR A
         RZ              ; the terminator follows the window: it shows the end of the text
-        JMP SHOW
+        JMP SCROLL
 
 ; RELEASE: wait until no key is held. DE counts the scans and is added to the generator.
 RELEASE: LXI D,0
@@ -287,8 +301,10 @@ STIR:   LHLD RNG
         DAD D
         SHLD RNG
         RET
+; ASK: scroll the text at HL and wait for a key, with no pause between.
 ; KEY: wait for a release, then for a key seen in two scans in a row. A = 0-F, 10h for =, more
 ; for the other keys.
+ASK:    CALL SCROLL
 KEY:    CALL RELEASE
 KEY1:   INX D
         CALL DISP
@@ -378,15 +394,15 @@ ADJ:    DB 0,0,0,0            ; patched: the four neighbours (VALID compares wit
 BUMP:   DB 19h,11h,11h,13h,05h,19h,1Fh,19h      ; _OOPS_-_
         DB 0Bh,21h,16h,13h,0Eh,0Dh,19h,0Ah      ; BUMPED_A
         DB 19h,15h,21h,16h,13h,21h,05h,19h      ; _WUMPUS_
-        DB 19h,0FFh      ; _
+        DB 0FFh
 MISSED: DB 19h,16h,22h,05h,05h,0Eh,0Dh,19h      ; _MISSED_
         DB 1Fh,19h,11h,1Bh,14h,23h,19h      ; -_ONLY_
 LEFT_N: DB 0                  ; patched: cans left
         DB 19h,0Ch,0Ah,1Bh,05h,19h,14h,0Eh      ; _CANS_LE
         DB 0Fh,10h,19h,0FFh      ; FT_
 LOSE_TEXT:
-        DB 19h,23h,11h,21h,19h,14h,11h,05h      ; _YOU_LOS
-        DB 0Eh,19h,0FFh      ; E_
+        DB 19h,23h,11h,21h,19h,14h,11h,05h      ; _YOU_LOS (nine characters: it stands still)
+        DB 0Eh,0FFh      ; E
 QUERY:  DB 19h,12h,11h,11h,16h,1Dh,19h,19h      ; _ROOM?__
         DB 19h,0FFh      ; _
 WUMPUS_CLOSE:
@@ -397,7 +413,7 @@ PIT_CLOSE:
         DB 05h,0Eh,0FFh      ; SE
 BATS_CLOSE:
         DB 19h,0Bh,0Ah,10h,05h,19h,0Ch,14h      ; _BATS_CL
-        DB 11h,05h,0Eh,19h,0FFh      ; OSE_
+        DB 11h,05h,0Eh,0FFh      ; OSE
 EAT_TEXT:
         DB 19h,1Ah,0Ah,19h,1Ah,0Ah,19h,15h      ; _HA_HA_W
         DB 21h,16h,13h,21h,05h,19h,20h,11h      ; UMPUS_GO
@@ -416,12 +432,12 @@ EMPTY_TEXT:
         DB 19h,11h,21h,10h,19h,11h,0Fh,19h      ; _OUT_OF_
         DB 20h,0Ah,05h,19h,0FFh      ; GAS_
 HUG_TEXT:
-        DB 19h,19h,19h,19h,19h,20h,12h,0Eh      ; _____GRE
-        DB 0Ah,10h,1Fh,19h,23h,11h,21h,19h      ; AT-_YOU_
-        DB 20h,0Eh,10h,19h,0Ah,19h,1Ah,21h      ; GET_A_HU
-        DB 20h,19h,0Fh,12h,11h,16h,19h,15h      ; G_FROM_W
-        DB 21h,16h,13h,21h,05h,19h,0FFh      ; UMPUS_
-TITLE:  DB 19h,15h,21h,16h,13h,21h,05h,19h      ; _WUMPUS_ (nine characters, shown as is)
+        DB 19h,20h,12h,0Eh,0Ah,10h,1Fh,19h      ; _GREAT-_
+        DB 23h,11h,21h,19h,20h,0Eh,10h,19h      ; YOU_GET_
+        DB 0Ah,19h,1Ah,21h,20h,19h,0Fh,12h      ; A_HUG_FR
+        DB 11h,16h,19h,15h,21h,16h,13h,21h      ; OM_WUMPU
+        DB 05h,19h,0FFh      ; S_
+TITLE:  DB 19h,15h,21h,16h,13h,21h,05h,19h      ; _WUMPUS_ (nine characters: it stands still)
         DB 19h,0FFh
 CODE_END:
 ; No room for the Wolf2026 signature: the image must end below 1FCBh, where the stack of

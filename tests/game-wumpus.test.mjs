@@ -49,11 +49,11 @@ function setup(board, fw) {
   assert.ok(s.CODE_END <= s.FONT, `code end ${s.CODE_END.toString(16)}`);
   assert.equal(s.FONT & 255, 0);
   assert.ok(s.FONT_END <= s.VARS && s.VARS_END <= 0x1f80);
-  assert.match(data.toString('utf8'), /version 0\.1\.3:/);
+  assert.match(data.toString('utf8'), /version 0\.1\.4:/);
   const lastBlock = [...asm.blocks].sort((a, b) => a.addr - b.addr).at(-1);
   assert.equal(lastBlock.addr + lastBlock.bytes.length, s.IMAGE_END);
   assert.equal(s.SIGNATURE, s.IMAGE_END - 12);
-  assert.deepEqual([...lastBlock.bytes.slice(-12)], [...Buffer.from('Wolf2026v013')]);
+  assert.deepEqual([...lastBlock.bytes.slice(-12)], [...Buffer.from('Wolf2026v014')]);
   for (const block of asm.blocks) {
     assert.ok(block.addr >= 0x1800 && block.addr + block.bytes.length <= s.VARS);
   }
@@ -213,7 +213,7 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
     for (const ms of durations) assert.ok(Math.abs(ms - 252) <= 252 * 0.05, `normal step ${ms} ms`);
     m.pressKey('R');
     const from = pointers.length;
-    until(() => pointers.length >= from + 5);
+    until(() => pointers.length >= from + 12);   // enough steps whatever the layout drawn
     m.releaseKey('R'); run(10);
     const fast = [];
     for (let i = from + 1; i < pointers.length; i++) if (pointers[i].ptr === pointers[i - 1].ptr + 1 &&
@@ -246,6 +246,16 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
       seeds.push(bytes('RNG', 5));
     }
     assert.notDeepEqual(seeds[1], seeds[2]);
+    // Both bytes of the scan counter count, and the generator has run: no byte is left as it was.
+    for (let i = 0; i < 5; i++) m.write(s.RNG + i, 0);
+    put('TICK', 0); m.write(s.TICK + 1, 1);
+    call('SEED');
+    const high = bytes('RNG', 5);
+    for (let i = 0; i < 5; i++) m.write(s.RNG + i, 0);
+    put('TICK', 0); m.write(s.TICK + 1, 2);
+    call('SEED');
+    assert.notDeepEqual(bytes('RNG', 5), high);
+    assert.ok(high.every(v => v !== 0), 'the count has reached all five bytes');
     t.diagnostic(`normal ${durations.map(v => v.toFixed(3)).join(', ')} ms; held ${fast.map(v => v.toFixed(3)).join(', ')} ms`);
   });
 
@@ -388,11 +398,13 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
   test(`${label}: bump stay/escape branches and bats may land safely in gas`, () => {
     const h = setup(board, fw);
     const { m, s, read, bytes, tap, ready, until, layout, seen, pointers, fastUntil } = h;
-    // Stop exactly before the random decision, after all scrolling and key seeding.
+    // Stop exactly before the random decision, after all scrolling and key seeding (the
+    // seeding of a key press runs the generator too: those calls return to SEED1 + 3).
     const decision = (symbol, rng) => {
       m.pressKey('R');
       let steps = 0;
-      while (m.cpu.pc !== s[symbol]) { m.cpu.step(); assert.ok(++steps < 2000000); }
+      const seeding = () => (m.read(m.cpu.sp) | (m.read(m.cpu.sp + 1) << 8)) === s.SEED1 + 3;
+      while (m.cpu.pc !== s[symbol] || seeding()) { m.cpu.step(); assert.ok(++steps < 2000000); }
       rng.forEach((v, i) => m.write(s.RNG + i, v));
       m.releaseKey('R');
     };
@@ -465,12 +477,12 @@ test('board variants differ only in digit selection, with equal instruction timi
   };
   const pmiMessages = {
     ROOM_TEXT: ' YOU ARE IN 0 - TUNNELS LEAD TO 0000 ',
-    BUMP: ' OOPS - BUMPED A WUMPUS  ', MISSED: ' MISSED - ONLY 0 CANS LEFT ',
-    LOSE_TEXT: ' YOU LOSE ', QUERY: ' ROOM?   ', WUMPUS_CLOSE: ' WUMPUS CLOSE',
-    PIT_CLOSE: ' PIT CLOSE', BATS_CLOSE: ' BATS CLOSE ', EAT_TEXT: ' HA HA WUMPUS GOT YOU ',
+    BUMP: ' OOPS - BUMPED A WUMPUS ', MISSED: ' MISSED - ONLY 0 CANS LEFT ',
+    LOSE_TEXT: ' YOU LOSE', QUERY: ' ROOM?   ', WUMPUS_CLOSE: ' WUMPUS CLOSE',
+    PIT_CLOSE: ' PIT CLOSE', BATS_CLOSE: ' BATS CLOSE', EAT_TEXT: ' HA HA WUMPUS GOT YOU ',
     SNATCH: ' SUPERBAT SNATCH ', PIT_TEXT: ' YYIIEEE FELL IN PIT ',
     GAS_TEXT: ' GAS IN ROOM ', EMPTY_TEXT: ' OUT OF GAS ',
-    HUG_TEXT: '     GREAT- YOU GET A HUG FROM WUMPUS ', TITLE: ' WUMPUS  ',
+    HUG_TEXT: ' GREAT- YOU GET A HUG FROM WUMPUS ', TITLE: ' WUMPUS  ',
   };
   // Butterfield's generator, written independently of the assembler source.
   const pmiNext = st => {
@@ -575,7 +587,7 @@ test('board variants differ only in digit selection, with equal instruction timi
     const asm = assemble(src);
     assert.deepEqual(asm.errors, []);
     const s = asm.symbols;
-    assert.match(src, /version 0\.2\.0:/);
+    assert.match(src, /version 0\.2\.1:/);
     assert.equal(s.START, 0x1c00);
     assert.ok(s.IMAGE_END <= s.VARS, `image end ${s.IMAGE_END.toString(16)}`);
     assert.ok(s.VARS_END < s.STACK_TOP - 16, 'room for the stack above the variables');
@@ -653,6 +665,18 @@ test('board variants differ only in digit selection, with equal instruction timi
     assert.deepEqual(starts, [s.BATS_CLOSE, s.PIT_CLOSE, s.WUMPUS_CLOSE, s.ROOM_TEXT]);
     assert.deepEqual(h.bytes('CAVE', 1), [0]);
     assert.deepEqual(h.bytes('ADJ', 4), [2, 5, 8, 11]);
+    // The last window of a warning stands for a step and about 1.2 s before the next message.
+    const all = pointers.slice(from);
+    const between = (a, b) => (all.find(p => p.ptr === b).cycles - all.find(p => p.ptr === a).cycles) / pmiProfile.clockHz * 1000;
+    for (const [last, next] of [[s.BATS_CLOSE + 2, s.PIT_CLOSE], [s.PIT_CLOSE + 1, s.WUMPUS_CLOSE], [s.WUMPUS_CLOSE + 4, s.ROOM_TEXT]]) {
+      const ms = between(last, next);
+      assert.ok(ms > 1350 && ms < 1550, `the last window stood for ${ms.toFixed(0)} ms`);
+    }
+    // And the first one for about 0.6 s; the message a key follows scrolls at once.
+    for (const first of [s.BATS_CLOSE, s.PIT_CLOSE, s.WUMPUS_CLOSE]) {
+      const ms = between(first, first + 1);
+      assert.ok(ms > 560 && ms < 640, `the first window stood for ${ms.toFixed(0)} ms`);
+    }
     // The ROOM_TEXT scroll: 28 steps of 252 ms; the last window stays on the display.
     const room = pointers.slice(from).filter(p => p.ptr >= s.ROOM_TEXT && p.ptr <= s.ROOM_TEXT + 28);
     assert.deepEqual(room.map(p => p.ptr), Array.from({ length: 29 }, (_, i) => s.ROOM_TEXT + i).slice(0, room.length));
@@ -663,6 +687,15 @@ test('board variants differ only in digit selection, with equal instruction timi
     }
     assert.equal(h.pointer(), s.ROOM_TEXT + 28);
     assert.deepEqual(screen(), h.lit(' TO 258B '));
+    // No pause where a key is awaited: a key pressed right after the last step counts.
+    layout([0, 15, 7, 13, 12, 14]);
+    const replay = pointers.length;
+    tap('7');                                    // not a neighbour: the message scrolls again
+    h.until(() => pointers.slice(replay).some(p => p.ptr === s.ROOM_TEXT + 28));
+    h.run(300);
+    tap('5');
+    h.run(50);
+    assert.equal(read('PLAYER'), 5);
     assert.ok(h.minSp() >= s.VARS_END);
     t.diagnostic(`image ${s.IMAGE_END - s.START} B, variables ${s.VARS_END - s.VARS} B, deepest stack ${s.STACK_TOP - h.minSp()} B`);
   });
@@ -713,6 +746,9 @@ test('board variants differ only in digit selection, with equal instruction timi
     const again = pointers.length;
     until(() => pointers.slice(again).filter(p => p.ptr === s.LOSE_TEXT).length >= 2);
     assert.equal(h.waiting(), false, 'the keys are not read after the end');
+    // YOU LOSE is nine characters: it stands still.
+    assert.ok(pointers.slice(again).every(p => p.ptr === s.LOSE_TEXT));
+    assert.deepEqual(h.screen(), h.lit(' YOU LOSE'));
     // Bats in 3 and the player in 2: the player lands in a cave that is none of the six places.
     const h2 = pmiSetup();
     h2.ready();
