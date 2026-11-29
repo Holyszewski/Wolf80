@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Matěj "Wolf" Holyszewski
 // The programs in extras/: AION Buzzer 80 in an EPROM sounds as its RAM edition; the clock in an
-// EPROM asks for the time and the correction and keeps corrected seconds; the PMI-80 clocks keep exact seconds on their own monitor and roll
+// EPROM asks for the time and keeps corrected seconds; the PMI-80 clocks keep exact seconds on their own monitor and roll
 // over into minutes, hours and a new day; the calibrated ones lengthen their seconds by the
 // correction.
 import test from 'node:test';
@@ -154,8 +154,8 @@ for (const [name, monitor, holdMs] of [['factory monitor', 'pmi80_monitor.bin', 
 }
 
 // The clock in the second EPROM (extras/clock-eprom/clock-eprom-pmi80.asm): asks for the time (typed
-// from the left, checked), for the correction and for =, then keeps the seconds of the calibrated
-// clocks whatever the keys do; with an alarm and a stopwatch.
+// from the left, checked) and starts on =, then keeps the seconds of the calibrated clocks whatever
+// the keys do; with an alarm, a stopwatch, and the time and the correction changed while it runs.
 const EPROM_CLOCK = (() => {
   const r = assemble(fs.readFileSync(new URL('extras/clock-eprom/clock-eprom-pmi80.asm', root), 'utf8'));
   assert.deepEqual(r.errors, []);
@@ -184,23 +184,24 @@ function epromClock([, monitor, holdMs], { correction, before } = {}) {
   // across its blink: a look may fall on the moment of the change)
   const field = () => { const looks = [shown(), (run(130), shown()), (run(130), shown()), (run(130), shown())]; return [...looks[0]].map((c, i) => looks.map(l => l[i]).find(x => x !== '_' && x !== '?') ?? c).join(''); };
   const bytes = (name, n) => Array.from({ length: n }, (_, i) => m.read(s[name] + i));
-  // through the questions up to the prompt: the time typed (if given), the correction typed (if given)
-  const set = (time, cal) => { run(1300); if (time) type(time); tap('='); if (cal) type(cal); tap('='); };
-  const go = () => tap('=');                     // = at the prompt: the clock runs
+  // through the question: the time typed (if given) and =, which starts the clock
+  const set = time => { run(1300); if (time) type(time); tap('='); };
   // Runs for n seconds, stepping; `each(k, m)` is called at the k-th pass of the main loop.
-  // Returns the lengths of the seconds and of all rounds between the passes of LOOP.
+  // Returns the lengths of the seconds and of all rounds between the passes of LOOP, and what
+  // each second should take by the correction and the fraction it began with.
+  const bcd4 = name => { const [a, b] = bytes(name, 2); return (a >> 4) * 1000 + (a & 15) * 100 + (b >> 4) * 10 + (b & 15); };
   const watch = (n, each) => {
-    const sec = [], rounds = [];
+    const sec = [], rounds = [], due = [];
     let last = null, k = 0;
     const end = m.cycles + Math.round(n * SECOND) + 30000;
     while (m.cycles < end) {
-      if (m.cpu.pc === s.SECOND) sec.push(m.cycles);
+      if (m.cpu.pc === s.SECOND) { sec.push(m.cycles); due.push(SHORT + (bcd4('FRAC') + bcd4('CAL') >= 10000 ? LEAP : 0)); }
       if (m.cpu.pc === s.LOOP) { if (last !== null) rounds.push(m.cycles - last); last = m.cycles; each?.(k++, m); }
       m.cpu.step();
     }
-    return { seconds: sec.slice(1).map((x, i) => x - sec[i]), rounds };
+    return { seconds: sec.slice(1).map((x, i) => x - sec[i]), rounds, due: due.slice(0, -1) };
   };
-  return { m, s, run, start, tap, type, shown, field, bytes, set, go, watch };
+  return { m, s, run, start, tap, type, shown, field, bytes, set, watch };
 }
 const correctedSeconds = (correction, n, fraction = 0) => { let f = fraction; return Array.from({ length: n }, () => { f += correction; const leap = f >= 10000; f %= 10000; return SHORT + (leap ? LEAP : 0); }); };
 const fractionOf = c => { const [a, b] = c.bytes('FRAC', 2); return (a >> 4) * 1000 + (a & 15) * 100 + (b >> 4) * 10 + (b & 15); };
@@ -218,18 +219,20 @@ test('clock-eprom-pmi80: one kibibyte from 0400, the correction 50 00 in bytes 3
 for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'pmi80c_monitor.bin', 100]]) {
   const name = `clock-eprom-pmi80, ${mon[0]}`;
 
-  test(`${name}: asks for the time from the left, refuses one that cannot be, then for the correction and =`, () => {
-    const c = epromClock(mon);
+  test(`${name}: asks for the time from the left, refuses one that cannot be, and starts on =`, () => {
+    const c = epromClock(mon, { correction: '7081' });
     assert.equal(c.shown(), 'CA5      ', 'the label, a second long');
     c.run(1300);
+    assert.equal(c.m.read(c.s.VIEW), 20, 'the time to set');
     assert.equal(c.field(), '00-00-00 ', 'after power on the time is 00-00-00, whatever the RAM held');
     c.tap('1');
-    assert.deepEqual(c.bytes('TIME', 3), [0x10, 0x00, 0x00], 'the first digit typed is the first of the hours');
+    assert.deepEqual(c.bytes('SETBUF', 3), [0x10, 0x00, 0x00], 'the first digit typed is the first of the hours');
     assert.equal(c.shown(), '10-00-00 ', 'the next place shows its digit first');
     c.run(150);
     assert.equal(c.shown(), '1_-00-00 ', 'and then the underscore, in turns');
-    c.type(['A', 'EX', 'F', 'M', 'B', 'S']);
-    assert.deepEqual(c.bytes('TIME', 3), [0x10, 0x00, 0x00], 'only 0-9 are digits');
+    c.type(['C', 'EX', 'F', 'D', 'L', 'S']);
+    assert.deepEqual(c.bytes('SETBUF', 3), [0x10, 0x00, 0x00], 'only 0-9 are digits');
+    assert.equal(c.m.read(c.s.VIEW), 20);
     c.type('43000');
     assert.equal(c.field(), '14-30-00 ');
     c.tap('2');                                  // after the last digit the first again
@@ -243,24 +246,16 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
     c.run(1300);
     c.type('235958');
     assert.equal(c.field(), '23-59-58 ');
-    c.tap('=');
-    assert.equal(c.field(), 'CAL=50-00', 'the correction of the EPROM');
-    c.type('70');
-    assert.equal(c.field(), 'CAL=70-00');
-    c.type('81');
-    assert.deepEqual(c.bytes('CAL', 2), [0x70, 0x81]);
-    c.tap('=');
-    assert.equal(c.shown(), '5tArt =  ');
-    c.run(700);
-    c.type(['5', 'EX', 'B', 'S']);
-    assert.equal(c.shown(), '5tArt =  ', 'it waits for = and nothing else');
-    assert.deepEqual(c.bytes('TIME', 3), [0x23, 0x59, 0x58], 'the time stands until then');
+    assert.deepEqual(c.bytes('CAL', 2), [0x70, 0x81], 'the correction of the EPROM, not asked for');
+    const first = fractionOf(c);
     c.m.pressKey('=');
     const { seconds, rounds } = c.watch(7, k => { if (k === 30) c.m.releaseKey('='); });
     assert.ok(seconds.length >= 5);
-    assert.deepEqual(seconds, correctedSeconds(7081, seconds.length), 'corrected seconds, over midnight');
-    assert.equal(Math.min(...rounds), rounds[0], 'every round of the loop the same, but the last of a second');
-    assert.equal(rounds.filter(r => r !== rounds[0]).length, seconds.length + 1);
+    assert.deepEqual(seconds, correctedSeconds(7081, seconds.length, first), 'corrected seconds, over midnight');
+    const later = rounds.slice(3);               // the round in which = set the clock is cut short
+    const plain = Math.min(...later);
+    assert.equal(later.filter(r => r !== plain).length, seconds.length + 1, 'every round of the loop the same, but the last of a second');
+    assert.equal(c.m.read(c.s.VIEW), 0);
     const time = c.bytes('TIME', 3);
     assert.deepEqual(time.slice(0, 2), [0x00, 0x00]);
     assert.equal(c.shown(), `00-00-0${time[2]} `);
@@ -268,34 +263,38 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
 
   test(`${name}: the first second starts at the press of =, and 50.00 gives exact seconds on average`, () => {
     const c = epromClock(mon);
-    c.set('095958');
+    c.run(1300);
+    c.type('095958');
     // from the press to the first full second: a second, less than a round
     c.run(300);
+    const first = fractionOf(c);
     c.m.pressKey('=');
     const t0 = c.m.cycles;
     const ticks = [];
     while (ticks.length < 5) { if (c.m.cpu.pc === c.s.SECOND) ticks.push(c.m.cycles); c.m.cpu.step(); }
     assert.ok(ticks[0] - t0 > SHORT - 12000 && ticks[0] - t0 <= SHORT + LEAP + 12000, String(ticks[0] - t0));
     const lengths = ticks.slice(1).map((x, i) => x - ticks[i]);
-    assert.deepEqual(lengths, correctedSeconds(5000, lengths.length));
+    assert.deepEqual(lengths, correctedSeconds(5000, lengths.length, first));
     assert.equal(lengths[0] + lengths[1], 2 * SECOND);
     assert.deepEqual(c.bytes('TIME', 3).slice(0, 2), [0x10, 0x00], 'carries into minutes and hours');
   });
 
   test(`${name}: whatever is pressed while it runs, every second and every round keeps its length`, () => {
     const c = epromClock(mon, { correction: '6347' });
-    c.set('120000'); c.go();
-    // keys by a fixed pseudo-random plan: all of them, through the alarm and the stopwatch
-    const KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F', 'EX', 'R', 'BR', 'M', 'L', 'S', '=', 'B', 'S', '=', 'S', 'B'];
+    c.set('120000');
+    // keys by a fixed pseudo-random plan: all of them but M (it sets the time, which starts a new
+    // second), through the alarm, the correction and the stopwatch
+    const KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F', 'EX', 'R', 'BR', 'L', 'S', '=', 'B', 'S', '=', 'S', 'B'];
     let seed = 12345, down = null;
     const next = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
     const first = fractionOf(c);
-    const { seconds, rounds } = c.watch(40, (k, m) => {
+    const { seconds, rounds, due } = c.watch(40, (k, m) => {
       if (k % 7) return;
       if (down) { m.releaseKey(down); down = null; } else if (next() < 0.8) { down = KEYS[Math.floor(next() * KEYS.length)]; m.pressKey(down); }
     });
     assert.ok(seconds.length >= 38);
-    assert.deepEqual(seconds, correctedSeconds(6347, seconds.length, first));
+    assert.equal(due[0], correctedSeconds(6347, 1, first)[0]);
+    assert.deepEqual(seconds, due, 'each second by the correction it began with: after C the digits change it');
     const plain = rounds[0];
     assert.equal(rounds.filter(r => r !== plain).length, seconds.length + 1, 'only the last round of a second is longer');
     assert.ok(rounds.every(r => r >= plain));
@@ -304,7 +303,7 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
 
   test(`${name}: the stopwatch counts hundredths with the clock, stops, clears and goes on behind the clock`, () => {
     const c = epromClock(mon);
-    c.set('120000'); c.go();
+    c.set('120000');
     c.tap('S');
     assert.equal(c.shown(), '00-00-00 ');
     assert.equal(c.m.read(c.s.VIEW), 8);
@@ -344,7 +343,7 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
 
   test(`${name}: the alarm is typed after B, shows its sign, beeps at its time until a key, and B turns it off`, () => {
     const c = epromClock(mon);
-    c.set('065957'); c.go();
+    c.set('065957');
     assert.match(c.shown(), /^06-59-5\d $/, 'no sign: the alarm is off');
     c.tap('B');
     assert.equal(c.field(), '00-00-bUd');
@@ -353,7 +352,7 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
     assert.equal(c.shown(), '0_-00-bUd', 'the underscore at the place typed');
     c.type('700');
     assert.deepEqual(c.bytes('ALARM', 2), [0x07, 0x00]);
-    c.type(['A', 'S', 'EX']);                     // nothing
+    c.type(['C', 'S', 'EX']);                     // nothing
     assert.equal(c.m.read(c.s.VIEW), 4);
     c.tap('=');
     assert.equal(c.m.read(c.s.ALON), 1);
@@ -383,12 +382,122 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
     assert.equal(c.m.read(c.s.RINGS), 0);
   });
 
+  test(`${name}: C shows the correction while the clock runs, its digits count from the next second, = returns`, () => {
+    const c = epromClock(mon);
+    c.set('120000');
+    c.run(300);
+    c.tap('C');
+    assert.equal(c.m.read(c.s.VIEW), 12);
+    assert.equal(c.field(), '50-00-CAL', 'the correction of the EPROM');
+    c.tap('7');
+    c.run(350);
+    assert.equal(c.shown(), '7_-00-CAL', 'the underscore at the place typed');
+    assert.deepEqual(c.bytes('CAL', 2), [0x70, 0x00], 'in use at once');
+    c.type(['C', 'D', 'S', 'EX']);                // nothing
+    assert.equal(c.m.read(c.s.VIEW), 12);
+    // typed while the seconds are measured: every second by the correction it began with
+    const plan = { 60: '0', 150: '8', 240: '1' };
+    const { seconds, rounds, due } = c.watch(6, (k, m) => { if (plan[k]) m.pressKey(plan[k]); if (plan[k - 20]) m.releaseKey(plan[k - 20]); });
+    assert.deepEqual(c.bytes('CAL', 2), [0x70, 0x81]);
+    assert.deepEqual(seconds, due);
+    assert.equal(rounds.filter(r => r !== rounds[0]).length, seconds.length + 1, 'every round the same, but the last of a second');
+    assert.equal(c.field(), '70-81-CAL');
+    c.tap('=');
+    assert.equal(c.m.read(c.s.VIEW), 0, 'the clock again');
+    assert.equal(c.m.read(c.s.ALON), 0, '= did not turn the alarm on');
+    assert.match(c.shown(), /^12-00-\d\d $/);
+    assert.deepEqual(c.bytes('CAL', 2), [0x70, 0x81]);
+    // with the alarm on, leaving the correction with =, B or A leaves it on
+    c.tap('A');                                   // A shows the alarm as B does
+    assert.equal(c.field(), '00-00-bUd');
+    c.type('0630'); c.tap('=');
+    assert.equal(c.m.read(c.s.ALON), 1);
+    for (const key of ['=', 'B', 'A', 'M']) {
+      c.tap('C');
+      assert.equal(c.m.read(c.s.VIEW), 12);
+      c.tap(key);
+      assert.equal(c.m.read(c.s.VIEW), 0);
+      assert.equal(c.m.read(c.s.ALON), 1, key);
+    }
+    assert.deepEqual(c.bytes('ALARM', 2), [0x06, 0x30]);
+    c.tap('B'); c.tap('A');                       // and A turns the alarm off as B does
+    assert.equal(c.m.read(c.s.VIEW), 0);
+    assert.equal(c.m.read(c.s.ALON), 0);
+    const after = c.watch(3);
+    assert.deepEqual(after.seconds, after.due);
+    assert.ok(after.seconds.every(n => n === SHORT || n === SHORT + LEAP));
+  });
+
+  test(`${name}: M sets the time while the clock runs: the clock goes on until =, M returns unchanged`, () => {
+    const c = epromClock(mon, { correction: '6347' });
+    c.set('120000');
+    c.run(2500);
+    // M, digits and M again while the seconds are measured: nothing is disturbed
+    const plan = { 40: 'M', 120: '2', 200: '3', 330: 'M' };
+    let shownAt = null;
+    const { seconds, rounds, due } = c.watch(5, (k, m) => {
+      if (plan[k]) m.pressKey(plan[k]);
+      if (plan[k - 20]) m.releaseKey(plan[k - 20]);
+      if (k === 300) shownAt = [m.read(c.s.VIEW), ...c.bytes('SETBUF', 3)];
+    });
+    assert.equal(shownAt[0], 20, 'M shows the time to set');
+    assert.deepEqual(shownAt.slice(1, 3), [0x23, 0x00], 'the time of the moment of M, with the digits typed');
+    assert.ok(shownAt[3] >= 0x02 && shownAt[3] <= 0x04, 'its seconds stand');
+    assert.deepEqual(seconds, due);
+    assert.equal(rounds.filter(r => r !== rounds[0]).length, seconds.length + 1, 'every round the same, but the last of a second');
+    assert.equal(c.m.read(c.s.VIEW), 0, 'M again: the clock');
+    const went = c.bytes('TIME', 3);
+    assert.deepEqual(went.slice(0, 2), [0x12, 0x00], 'not set');
+    assert.ok(went[2] >= 0x07, 'and it went on meanwhile');
+    // a time that cannot be: Err, asked again, the clock keeps its own time
+    c.tap('M');
+    assert.match(c.field(), /^12-00-\d\d $/);
+    c.type('2500'); c.tap('=');
+    assert.equal(c.shown(), 'Err      ');
+    c.run(1300);
+    assert.equal(c.m.read(c.s.VIEW), 20);
+    assert.match(c.field(), /^25-00-\d\d $/, 'asked again');
+    assert.deepEqual(c.bytes('TIME', 2), [0x12, 0x00]);
+    // = with a time that can be: the clock is set, the first second starts at the press
+    c.type('235958');
+    c.run(300);
+    const first = fractionOf(c);
+    c.m.pressKey('=');
+    const t0 = c.m.cycles;
+    const ticks = [];
+    while (ticks.length < 4) { if (c.m.cpu.pc === c.s.SECOND) ticks.push(c.m.cycles); c.m.cpu.step(); }
+    c.m.releaseKey('=');
+    assert.ok(ticks[0] - t0 > SHORT - 12000 && ticks[0] - t0 <= SHORT + LEAP + 12000, String(ticks[0] - t0));
+    assert.deepEqual(ticks.slice(1).map((x, i) => x - ticks[i]), correctedSeconds(6347, 3, first));
+    assert.equal(c.m.read(c.s.VIEW), 0);
+    assert.equal(c.m.read(c.s.EDITM), 0);
+    assert.deepEqual(c.bytes('TIME', 2), [0x00, 0x00], 'over midnight');
+    // set again and again: the stack stays where it was
+    c.run(200);
+    for (let i = 0; i < 6; i++) { c.tap('M'); c.type(i % 2 ? '2400' : '0815'); c.tap('='); if (i % 2) { c.run(1300); c.tap('M'); } }
+    while (c.m.cpu.pc !== c.s.LOOP) c.m.cpu.step();
+    assert.equal(c.m.cpu.sp, c.s.STACK);
+    assert.equal(c.m.read(c.s.VIEW), 0);
+    assert.deepEqual(c.bytes('TIME', 2), [0x08, 0x15], 'the last time that could be');
+  });
+
+  test(`${name}: M at the start leaves the setting and the clock shows the offered time, counted on`, () => {
+    const c = epromClock(mon);
+    c.run(1300);
+    assert.equal(c.field(), '00-00-00 ');
+    c.run(1500);
+    c.tap('M');
+    assert.equal(c.m.read(c.s.VIEW), 0);
+    assert.match(c.shown(), /^00-00-0[2-5] $/);
+  });
+
   test(`${name}: after RE it offers the time it was stopped at, the correction used last and the alarm`, () => {
     const c = epromClock(mon, { correction: '4319' });
     c.run(1300);
     c.type('120000'); c.tap('=');
-    assert.equal(c.field(), 'CAL=43-19');
-    c.type('9999'); c.tap('='); c.tap('=');
+    c.tap('C');
+    assert.equal(c.field(), '43-19-CAL', 'the correction of the EPROM');
+    c.type('9999'); c.tap('=');
     c.tap('B'); c.type('0630'); c.tap('=');
     c.run(2500);
     const stopped = c.bytes('TIME', 3);
@@ -399,12 +508,11 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
     c.run(1300);
     assert.equal(c.field(), `12-00-0${stopped[2]}'`, 'the time, and the alarm still on');
     c.tap('=');
-    assert.equal(c.field(), 'CAL=99-99', 'the correction typed last time');
-    c.tap('='); c.run(100);
-    c.tap('=');
     const first = fractionOf(c);
     const { seconds } = c.watch(4);
-    assert.deepEqual(seconds, correctedSeconds(9999, seconds.length, first));
+    assert.deepEqual(seconds, correctedSeconds(9999, seconds.length, first), 'the correction typed last time');
+    c.tap('C');
+    assert.equal(c.field(), '99-99-CAL');
     assert.deepEqual(c.bytes('ALARM', 2), [0x06, 0x30]);
   });
 
@@ -425,8 +533,7 @@ for (const mon of [['factory monitor', 'pmi80_monitor.bin', 40], ['PMI-80 C', 'p
       } });
       c.run(1300);
       assert.equal(c.field(), expected, why);
-      c.tap('=');
-      assert.equal(c.field(), mark ? 'CAL=12-34' : 'CAL=50-00', why);
+      assert.deepEqual(c.bytes('CAL', 2), mark ? [0x12, 0x34] : [0x50, 0x00], why);
     }
   });
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Extras: the clock for an EPROM, 0.4.0: it asks only for the time and starts on the `=` that confirms it (no correction, no `StArt =`). While the clock runs, `M` shows the time to set again, and the clock goes on until `=` sets it; `C` shows the correction as `50-00-CAL`, and its digits can be typed there without stopping the clock; `A` shows the alarm as `B` does.
 - Extras: the calibrated clock 0.1.1 is one byte shorter (92 bytes) and its second has the same length; the correction is now at 1C5A-1C5B under both monitors (it was 1C5B-1C5C).
 - Wumpus for the PMI-80, 0.2.0, runs under both monitors, the factory one and PMI-80 C: it has its own display scan, key reading and character table and calls nothing in the ROM (970 bytes instead of 867; the image ends at 1FC9h, so the signature no longer fits). In all three Wumpuses the characters have the shapes of the KIM-1 original: on the PMI-80 U with all five segments and 9 with its bottom segment, on the Savia-84 and the Stone 1 (0.1.3) W as a small u.
 - The demo games are rewritten to be shorter, with the same behaviour, about 8 % fewer bytes to type in altogether: Duck Shoot and Duck Shoot (MK14) 0.1.4 (15 and 25 % shorter), Odd Couples 0.1.2, Spiraal 0.1.2, Ship, Captain, Crew 0.1.1 (its PMI-80 version now has room for the signature), Wumpus for the Savia-84 and the Stone 1, Rock Climbing 0.1.2, Bagels 0.1.2, Silver Dollar 0.1.3, and Mikrovarhany (235 bytes instead of 273). Variables and signatures lie at new addresses; the headers of the sources say where.

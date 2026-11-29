@@ -1,6 +1,7 @@
-; Clock for a 1 KiB EPROM in the second socket of the PMI-80 (0400h-07FFh), version 0.3.0:
+; Clock for a 1 KiB EPROM in the second socket of the PMI-80 (0400h-07FFh), version 0.4.0:
 ; hours, minutes and seconds as HH-MM-SS, with a correction for the board's own crystal, an
-; alarm and a stopwatch. It asks for the time and for the correction on its own display.
+; alarm and a stopwatch. It asks for the time on its own display; the time and the correction
+; can be changed while the clock runs.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Matěj "Wolf" Holyszewski
@@ -10,21 +11,25 @@
 ; and start it with EX 0400 =. Then:
 ;   CAS        ("čas", time) for a second, then the time to set, HH-MM-SS. Type the digits
 ;              from the left; the place being typed alternates with an underscore and goes
-;              round after the last one. = confirms. A time that cannot be (25-00-00) shows
-;              Err and is asked for again.
-;   CAL=XX-XX  the correction: the one used last, or the one in the EPROM. = confirms it, or
-;              type four digits first.
-;   StArt =    the clock stands and starts on the press of =.
+;              round after the last one. = sets the clock to that time and starts it from
+;              that moment. A time that cannot be (25-00-00) shows Err and is asked for again.
+;              M leaves the setting: the clock shows the time it offered, counted on.
 ; While the clock runs:
-;   B          the alarm ("budík"): HH-MM-bUd. Type its time as above; = sets it and turns
-;              the alarm on, B turns it off. While it is on, the top right segment of the last
-;              digit is lit. At its time the clock beeps on MG OUT (K3) for two minutes, or
+;   M          the time to set again, as above, beginning with the time of that moment. The
+;              clock goes on until = sets it; M returns to it unchanged.
+;   A or B     the alarm ("budík"): HH-MM-bUd. Type its time as above; = sets it and turns
+;              the alarm on, A or B turns it off. While it is on, the top right segment of
+;              the last digit is lit. At its time the clock beeps on MG OUT (K3) for two minutes, or
 ;              until a key is pressed. Its time is not checked: one that cannot be never comes.
+;   C          the correction: XX-XX-CAL, the one used last, or the one in the EPROM. Type
+;              its four digits as above: each counts from the next second on. = returns to
+;              the clock.
 ;   S          the stopwatch ("stopky"), MM-SS and hundredths: = starts and stops it, 0 clears
 ;              it, S returns to the clock. It goes on while the clock is shown.
 ; RE stops the program. The time, the correction and the alarm stay in RAM while the board is
 ; on: the next EX 0400 = offers the time at which the clock was stopped. After power on it
-; offers 00-00-00 and the correction of the EPROM.
+; offers 00-00-00 and uses the correction of the EPROM. An Err takes a second during which the
+; clock stands.
 ;
 ; The correction is 50.00 plus the seconds a day an uncorrected clock gains on the board
 ; (minus those it loses), 00.00 to 99.99 in steps of 0.01 s a day; 50.00 corrects nothing.
@@ -34,7 +39,7 @@
 ; Board and monitor: PMI-80, 8080 at 10 MHz / 9. Any monitor: nothing of it is called, it only
 ; starts the program. Only documented 8080 instructions. Another clock or a Z80 changes the
 ; length of the second.
-; RAM: 1F00h-1F2Bh (the display, variables, the time at 1F22h-1F24h); stack below 1FC0h.
+; RAM: 1F00h-1F2Bh, 1F33h and 1F3Bh (the display, variables, the time at 1F22h-1F24h); stack below 1FC0h.
 ;
 ; Timing at 10 MHz / 9: a second is 1 110 468 states, plus 1286 states (1/100 s a day) in
 ; those seconds in which the correction, added to a running fraction (both BCD), passes 99.99:
@@ -63,21 +68,28 @@ SWMIN   EQU 1F16h       ; the stopwatch: minutes, seconds, hundredths in BCD
 SWHH    EQU 1F18h
 SWRUN   EQU 1F19h       ; 1: the stopwatch runs (SWHH + 1)
 FRAC    EQU 1F1Ah       ; 2 bytes: the running fraction, BCD
+SETBUF  EQU 1F1Ch       ; 3 bytes: the time being typed
 ; kept from one start to the next:
 MARK    EQU 1F20h       ; 2 bytes, 5Ah A5h: what follows was left by this program
 TIME    EQU 1F22h       ; hours, minutes, seconds in BCD
 CAL     EQU 1F25h       ; the correction in use, 2 bytes BCD (a third is drawn with them)
 ALARM   EQU 1F28h       ; the alarm: hours, minutes, and ABh, shown as "bU"
 ALON    EQU 1F2Bh       ; 1: the alarm is on
+                        ; 1F33h and 1F3Bh (ALON + 8, + 16) are written when the correction
+                        ; or the setting of the time is left, and never read
 STACK   EQU 1FC0h
 
 KEY_EQ  EQU 10h
 KEY_S   EQU 12h
+KEY_M   EQU 15h
+KEY_A   EQU 0Ah
 KEY_B   EQU 0Bh
 V_CLOCK EQU 0           ; the views
 V_ALARM EQU 4
 V_SW    EQU 8
 V_CAL   EQU 12
+V_SET   EQU 20
+KEY_C   EQU 0Ch
 DELAY   EQU 54          ; how long a digit is lit in a round
 FRAMES  EQU 100         ; rounds in a second
 FINE    EQU 131         ; the rest of the second, rounds of 15 states
@@ -86,10 +98,10 @@ FINE    EQU 131         ; the rest of the second, rounds of 15 states
 START:  JMP INIT
 ; The correction of the EPROM, in BCD as it reads (0403h-0404h).
 CORR:   DB 50h,00h
-; The digits 0-9 as PA values (a segment is lit by 0); A and B are the letters b and U.
+; The digits 0-9 as PA values (a segment is lit by 0); A and B are the letters b and U, C and
+; D the letters C and A.
 DIGITS: DB 40h,79h,24h,30h,19h,12h,02h,78h,00h,10h
-        DB 03h,41h
-LIMITS: DB 24h,60h,60h
+        DB 03h,41h,46h,08h
 ; The keys by row (PC4, PC5, PC6) and column: 0-F the digits, 10h =, 11h EX, 12h S, 13h L,
 ; 14h BR, 15h M, 16h R, 1Fh no key there.
 KEYTAB: DB 1Fh,12h,13h,1Fh,14h,15h,1Fh,1Fh,10h
@@ -103,11 +115,14 @@ VIEWS:  DW TIME                 ; the clock
         DB 21h,4                ; "d"
         DW SWMIN                ; the stopwatch
         DB 0FFh,6
-        DW CAL                  ; the correction: XX-XX here, CAL=XX-XX after CALFIX
-        DB 7Fh,4
+        DW CAL                  ; the correction, XX-XX-CAL
+        DB 47h,4                ; "L"
+LIMITS: DB 24h,60h,60h          ; (in the place of a view that is not there: V_SET needs
+        DB 0                    ; the bit of V_ALARM)
+        DW SETBUF               ; the time being set
+        DB 0FFh,6
 TCAS:   DB 46h,08h,12h,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh  ; CAS
 TERR:   DB 06h,2Fh,2Fh,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh  ; Err
-TSTART: DB 12h,07h,08h,2Fh,07h,7Fh,37h,7Fh,7Fh  ; StArt =
 
 INIT:   DI
         LXI SP,STACK
@@ -133,29 +148,38 @@ INIT:   DI
         SHLD MARK
 INIT1:  MVI A,0ABh              ; the letters behind the alarm
         STA ALARM+2
-        CALL VALID              ; and can the time be?
+        MVI A,0CDh              ; and behind the correction
+        STA CAL+2
+        LXI H,TIME              ; and can the time be?
+        CALL VALID
         JC INIT2
         LXI H,TIME
         MVI B,3
         CALL FILL
 INIT2:  LXI H,TCAS
-; The time
-ASK:    CALL LABEL
-        XRA A                   ; V_CLOCK
-        CALL EDIT
+        CALL LABEL
+        LXI H,VIEW              ; the clock runs from that time, with the time to set shown
+        CALL XTOSET             ; as after the key M
+        JMP GO1
+; = with a time to set (from HANDLE, which is left for good): one that cannot be shows Err
+; and is asked for again; one that can is the time from this moment.
+APPLY:  POP H
+        LXI H,SETBUF
         CALL VALID
+        JC GO
         LXI H,TERR
-        JNC ASK
-; The correction
-        MVI A,V_CAL
-        CALL EDIT
-; The prompt: = starts the clock
-        LXI H,TSTART
-        CALL SHOW
-WAIT:   CALL GETKEY
-        CPI KEY_EQ
-        JNZ WAIT
-        MVI A,FRAMES
+        CALL LABEL
+        MVI A,1                 ; typed from the first digit again
+        CALL XCUR
+        JMP LOOP
+GO:     LHLD SETBUF
+        SHLD TIME
+        LDA SETBUF+2
+        STA TIME+2
+        XRA A
+        STA VIEW                ; V_CLOCK
+        STA EDITM
+GO1:    MVI A,FRAMES
         STA TICKS
 
 ; ---------------------------------------------------------------------------
@@ -345,8 +369,9 @@ HANDLE: CPI 0FFh
         MOV A,M
         ORA A
         JZ HCLOCK
-        CPI V_ALARM
-        JZ HALARM
+        ANI V_ALARM             ; the alarm, the correction and the time to set (V_CAL and
+                                ; V_SET have that bit too)
+        JNZ HALARM
         MOV A,B                 ; the stopwatch
         CPI KEY_EQ
         JZ XSWGO
@@ -356,18 +381,23 @@ HANDLE: CPI 0FFh
         JZ XBACK
         JMP XSWNO
 HCLOCK: MOV A,B                 ; the clock
-        CPI KEY_B
-        JZ XTOAL
-        CPI KEY_S
+        SUI KEY_A               ; A: 0, B: 1, C: 2
+        CPI 3
+        JC XTOAL
+        CPI KEY_M-KEY_A
+        JZ XTOSET
+        CPI KEY_S-KEY_A
         JZ XTOSW
         JMP XCLNO
-HALARM: MOV A,B                 ; the alarm
+HALARM: MOV A,B                 ; the alarm, the correction, the time to set
         CPI 10
         JC XDIGIT
-        CPI KEY_B
-        JZ XALOFF
         CPI KEY_EQ
         JZ XALSET
+        CPI KEY_B+1             ; A or B
+        JC XALOFF
+        CPI KEY_M
+        JZ XMOFF
         JMP XALNO
 ; exits begin: the waits are set by measurement, so that every path through HANDLE takes
 ; the same number of states
@@ -398,37 +428,58 @@ XBACK:  MVI M,V_CLOCK
 XSWNO:  NOP                     ; 4 states: trimming the path
         MVI A,25
         JMP HWAIT
-XTOAL:  MVI M,V_ALARM
-        LXI H,0FF00h            ; from the first digit
+XTOAL:  ANI 2                   ; A, B: the alarm, C: the correction (V_CAL = V_ALARM + 8)
+        RLC
+        RLC
+        ADI V_ALARM
+        MOV M,A
+        MVI A,25
+XCUR:   LXI H,0FF00h            ; from the first digit
         SHLD CURSOR
-        NOP                     ; 11 states: trimming the path
-        MOV A,M                 ; 11 states: trimming the path
-        MVI A,26
         JMP HWAIT
+XTOSET: MVI M,V_SET             ; M: the time to set, the time of this moment to begin with
+        LHLD TIME
+        SHLD SETBUF
+        LDA TIME+2
+        STA SETBUF+2
+        NOP                     ; 9 states: trimming the path
+        MOV A,A
+        MVI A,20
+        JMP XCUR
 XTOSW:  MVI M,V_SW
-XCLNO:  MOV A,A                 ; 5 states: trimming the path
-        MVI A,27
+XCLNO:  NOP                     ; 11 states: trimming the path
+        MOV A,M
+        MVI A,25
         JMP HWAIT
 XDIGIT: CALL PUTDIG
         MOV A,A                 ; 5 states: trimming the path
         MVI A,5
         JMP HWAIT
-XALOFF: MOV A,A                 ; B turns the alarm off (10 states: level with XALSET)
+XALOFF: MOV A,M                 ; A or B turns the alarm off (17 states: level with XMOFF)
         MOV A,A
-        XRA A
+        MOV A,A
+XMOFF:  MVI C,0                 ; and so does M
         JMP XALX
-XALSET: MVI A,1                 ; = turns it on
-XALX:   STA ALON
-        MVI M,V_CLOCK
+XALSET: MOV A,M                 ; = turns it on; with a time to set it sets the clock
+        CPI V_SET
+        JZ APPLY
+        INR M                   ; 20 states: level with XMOFF
+        DCR M
+        MVI C,1
+XALX:   MOV A,M                 ; with the correction or the time to set shown that goes to
+        ADI LOW(ALON)-V_ALARM   ; ALON + 8 or + 16, which nothing reads: the keys only return
+        MOV L,A                 ; to the clock
+        MOV M,C
         XRA A
+        STA VIEW                ; V_CLOCK
         STA EDITM
-        NOP                     ; 9 states: trimming the path
-        MOV A,A                 ; 9 states: trimming the path
-        MVI A,22
+        NOP                     ; 11 states: trimming the path
+        MOV A,M
+        MVI A,19
         JMP HWAIT
-XALNO:  NOP                     ; 11 states: trimming the path
-        MOV A,M                 ; 11 states: trimming the path
-        MVI A,25
+XALNO:  NOP                     ; 9 states: trimming the path
+        MOV A,A
+        MVI A,24
 ; exits end
 HWAIT:  DCR A
         JNZ HWAIT
@@ -598,7 +649,7 @@ BCD1:   ANI 0Fh
         RET
 
 ; ---------------------------------------------------------------------------
-; Asking, before the clock runs
+; Helpers
 ; B bytes from HL: 0
 FILL:   XRA A
 FILL1:  MOV M,A
@@ -606,9 +657,6 @@ FILL1:  MOV M,A
         DCR B
         JNZ FILL1
         RET
-; One scan; A = the key newly pressed, FFh none.
-GETKEY: CALL SCAN
-        JMP KEY
 ; The nine characters at HL on the screen.
 SHOW:   LXI D,SCREEN
         MVI B,9
@@ -623,16 +671,16 @@ SHOW1:  MOV A,M
 LABEL:  CALL SHOW
         MVI B,100
 LABEL1: PUSH B
-        CALL GETKEY
+        CALL SCAN
+        CALL KEY                ; A = the key newly pressed, FFh none
         POP B
         INR A
         RNZ
         DCR B
         JNZ LABEL1
         RET
-; CY = 1: the three bytes at TIME are a time, 00-00-00 to 23-59-59.
-VALID:  LXI H,TIME
-        LXI D,LIMITS
+; CY = 1: the three bytes at HL are a time, 00-00-00 to 23-59-59.
+VALID:  LXI D,LIMITS
         MVI B,3
 VALID1: MOV A,M
         ANI 0Fh
@@ -651,47 +699,8 @@ VALID1: MOV A,M
         RET
 VALID2: ORA A
         RET
-; Lets the digits of the view A be typed, from the first, until = is pressed. Leaves the
-; clock shown.
-EDIT:   STA VIEW
-        LXI H,0FF00h
-        SHLD CURSOR
-EDIT1:  CALL RENDER
-        LDA VIEW
-        ORA A
-        CNZ CALFIX              ; the correction
-        CALL GETKEY
-        CPI KEY_EQ
-        JZ EDIT2
-        CPI 10
-        JNC EDIT1               ; no key, or not a digit
-        MOV B,A
-        CALL PUTDIG
-        JMP EDIT1
-EDIT2:  XRA A
-        STA EDITM
-        STA VIEW
-        RET
-; The picture XX-XX-.. of the correction turned into CAL=XX-XX: the five places of the
-; digits, the underscore with them, moved to the right end and the letters put before them.
-CALFIX: LXI H,SCREEN+4
-        LXI D,SCREEN+8
-CALF1:  MOV A,M
-        STAX D
-        DCX D
-        DCR L                   ; (SCREEN is at the start of its page)
-        JP CALF1
-        XCHG                    ; HL = SCREEN + 3
-        MVI M,37h               ; =
-        DCX H
-        MVI M,47h               ; L
-        DCX H
-        MVI M,08h               ; A
-        DCX H
-        MVI M,46h               ; C
-        RET
 ROM_END:
 ; The signature, the last bytes of the EPROM.
         ORG 07F4h
-        DB 'Wolf2026','v030'
+        DB 'Wolf2026','v040'
         END

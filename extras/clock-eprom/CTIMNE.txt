@@ -1,7 +1,7 @@
 ﻿HODINY DO EPROM PRO PMI-80
 ==========================
 
-Verze 0.3.0. Hodiny, které ukazují hodiny, minuty a sekundy jako HH-MM-SS, s
+Verze 0.4.0. Hodiny, které ukazují hodiny, minuty a sekundy jako HH-MM-SS, s
 budíkem a stopkami, pro 1KiB EPROM ve druhé patici PMI-80, adresy 0400h–07FFh.
 Nic se neťuká do paměti: na všechno se zeptají na vlastním displeji.
 
@@ -15,7 +15,7 @@ clock-eprom-pmi80-bytes.txt  Totéž jako výpis bajtů s adresami.
 clock-eprom-pmi80.asm        Zdrojový text.
 
 SHA-256 souboru .bin:
-6ee656bb3d398c283ccb6ab24b8c7cacddbece9160cf1b25136103472809358f
+a004bb6b9cfb69b3b8db56f3e6d244768a941f7544ed6934cc5784c9bcd4e5eb
 
 Co je potřeba
 -------------
@@ -37,52 +37,67 @@ Použij .bin, pokud programátor počítá adresy od nuly: bajt 000h souboru je
 adresa 0400h počítače. Soubor .hex nese adresy počítače; pokud je programátor
 bere jako adresy v čipu, nastav posun −0400h.
 
-Posledních dvanáct bajtů, 07F4h–07FFh, je podpis Wolf2026v030.
+Posledních dvanáct bajtů, 07F4h–07FFh, je podpis Wolf2026v040.
 
 Nastavení a spuštění
 --------------------
 
 Spusť je příkazem EX 0400 = (v jiném monitoru jeho příkazem pro spuštění
-programu od adresy). Pak se zeptají na tři věci:
+programu od adresy). Pak se zeptají na jednu věc:
 
-   Na displeji                   Co udělat
+Na displeji                   Co udělat
 ------------------------------------------------------------------------------
-1  na sekundu CAS, pak 00-00-00  Čas. Naťukej šest číslic, HHMMSS, a potvrď =.
-2  CAL=50-00                     Korekce podle krystalu desky: ta naposledy
-                                 použitá, nebo ta z EPROM. 50-00 neopravuje
-                                 nic. Potvrď ji =, nebo předtím naťukej čtyři
-                                 číslice.
-3  StArt =                       Hodiny stojí a čekají. Rozběhnou se v
-                                 okamžiku stisku =.
+na sekundu CAS, pak 00-00-00  Čas. Naťukej šest číslic, HHMMSS, a stiskni =:
+                              hodiny se nastaví na ten čas a rozběhnou se
+                              právě v tom okamžiku.
 
 - Psaní. Číslice se zadávají zleva. Na místě, které se právě píše, se střídá
   podtržítko s číslicí. Po posledním místě přijde zase první, takže chybu
   opravíš tím, že píšeš dál. Berou se jen číslice 0–9.
-- Čas, který nemůže být, například 25-00-00 nebo 12-60-00, ukáže Err a hodiny
-  se zeptají znovu.
-- Přesný start. Nastav čas o chvilku napřed a u StArt = stiskni = ve chvíli,
-  kdy ten čas nastane.
+- Čas, který nemůže být, například 25-00-00 nebo 12-60-00, ukáže na sekundu
+  Err a hodiny se zeptají znovu, od první číslice. Dokud je Err vidět
+  (sekundu, nebo do stisku klávesy), hodiny stojí: když pak odejdeš klávesou M
+  místo nastavení času, hodiny jdou o tu chvíli pozadu.
+- Přesný start. Naťukej čas o chvilku napřed a stiskni = ve chvíli, kdy ten
+  čas nastane. Naťukaný čas zůstává při čekání na displeji.
+- Odchod klávesou M. Tahle obrazovka je stejná jako ta, kterou ukáže M za běhu
+  hodin (viz „Čas“ níže). Stiskni M místo = a hodiny ukážou čas, který
+  nabízely, dopočítaný od startu programu. Hodí se po RE: hodiny pokračují od
+  času, ve kterém byly zastaveny, takže jsou pozadu o dobu, kdy stály.
 - Zastavení. RE. Čas, korekce i budík zůstávají v RAM, dokud je deska zapnutá:
-  další EX 0400 = nabídne čas, ve kterém byly hodiny zastaveny, a naposledy
-  použitou korekci. Po zapnutí napájení nabídnou 00-00-00 a korekci z EPROM.
+  další EX 0400 = nabídne čas, ve kterém byly hodiny zastaveny; naposledy
+  použitá korekce a budík zůstávají v platnosti. Po zapnutí napájení nabídnou
+  00-00-00 a použijí korekci z EPROM.
 
 Za běhu
 -------
 
-Klávesa  Co dělá
-----------------------------------
-B        Budík.
-S        Stopky, a zpět na hodiny.
+Klávesa   Co dělá
+-------------------------------------------------
+M         Čas: nové nastavení hodin.
+A nebo B  Budík (A jako „alarm“, B jako „budík“).
+C         Korekce.
+S         Stopky, a zpět na hodiny.
 
 Ostatní klávesy nedělají nic. Žádná klávesa hodiny neruší, ať je stisknutá
 krátce, nebo držená: každá sekunda trvá přesně stejně, jako kdyby ses jich
 nedotkl.
 
-Budík. B ukáže jeho čas jako 07-30-bUd. Naťukej čtyři číslice, HHMM, stejně
-jako při nastavení hodin.
+Čas. M ukáže čas k nastavení, jako při spuštění, a začne časem okamžiku, kdy
+byla stisknuta. Ten stojí na displeji a hodiny běží dál za ním.
 
-- = budík nastaví a zapne. Když čas neměníš, B a = ho jen zapnou.
-- Další stisk B ho vypne.
+- Číslice naťukej jako při spuštění: šest, HHMMSS.
+- = nastaví hodiny na naťukaný čas a rozběhne je od tohoto okamžiku.
+- Další stisk M se vrátí na hodiny beze změny.
+- Dokud nestiskneš =, hodiny, budík i stopky běží nerušeně dál a sekundy mají
+  přesnou délku. Hodiny tak můžeš nastavit znovu bez RE a EX 0400 =.
+- Čas, který nemůže být, ukáže Err, jako při spuštění.
+
+Budík. A nebo B ukáže jeho čas jako 07-30-bUd. Naťukej čtyři číslice, HHMM,
+stejně jako při nastavení hodin.
+
+- = budík nastaví a zapne. Když čas neměníš, A (nebo B) a = ho jen zapnou.
+- Další stisk A nebo B ho vypne.
 - Když je budík zapnutý, svítí vpravo nahoře segment poslední číslice, vedle
   sekund.
 - Ve svůj čas hodiny pípají na výstupu MG OUT, dvě minuty nebo do stisku
@@ -99,6 +114,16 @@ Stopky. S je ukáže jako minuty, sekundy a setiny, 00-00-00.
 - 0 je vynuluje a zastaví.
 - S se vrátí na hodiny. Stopky mezitím běží dál a hodiny běží dál za stopkami.
 - Počítají do 99 minut 59,99 sekundy a pak pokračují od nuly.
+
+Korekce. C ukáže tu, která se používá, jako 50-00-CAL. Naťukej čtyři číslice,
+stejně jako čas budíku: zleva, na místě, které se píše, podtržítko, po
+posledním místě zase první, jen 0–9.
+
+- Každá naťukaná číslice platí hned: hodiny s ní počítají od další sekundy.
+- = se vrátí na hodiny.
+- Hodiny, budík i stopky mezitím běží dál a sekundy mají přesnou délku.
+  Korekci tak můžeš ladit, aniž bys hodiny zastavoval a znovu nastavoval čas.
+- Co číslo znamená, je v kapitole „Korekce“ níže.
 
 Korekce
 -------
@@ -117,13 +142,15 @@ Může být od 00,00 do 99,99.
 
 Jak ji zjistit:
 
-1. Spusť hodiny s 50-00, nastavené podle přesných hodin, přesně na sekundu.
+1. Spusť hodiny s 50-00 (tu používá nezměněná EPROM; ověř klávesou C),
+   nastavené podle přesných hodin, přesně na sekundu.
 2. Nech je běžet několik dní, čím déle, tím lépe. Deska ať stojí tam, kde
    obvykle.
 3. Porovnej je s přesnými hodinami. Vyděl sekundy, o které jsou napřed (nebo
    pozadu), počtem dní běhu: tolik se za den předběhnou (nebo zpozdí).
 4. Přičti ke korekci to, o co se za den předběhnou, nebo odečti to, o co se
-   zpozdí, a výsledek naťukej při dalším spuštění u CAL.
+   zpozdí, a za běhu hodin stiskni C a výsledek naťukej. Nové spuštění není
+   potřeba.
 
 Příklad: hodiny jsou po 7,83 dne o 163 sekund napřed. 163 ÷ 7,83 = 20,81
 sekundy za den; 50 + 20,81 = 70,81; korekce je 70-81. Když se pak ještě za 4
@@ -132,18 +159,18 @@ dny předběhnou o 1,2 sekundy, je to dalších 0,30 za den: 71-11.
 Kmitočet krystalu se trochu mění s teplotou, takže měř s deskou, která už
 aspoň hodinu běží na svém obvyklém místě.
 
-Korekce v EPROM. Korekci naťukanou u CAL hodiny nabízejí při každém spuštění,
-dokud desku nevypneš. Ta, kterou nabídnou po zapnutí napájení, jsou dva bajty
-na adresách 0403h a 0404h (bajty 3 a 4 souboru .bin), tak jak se čte: v
-souborech zde 50 00. Až budeš znát korekci své desky, změň tyto dva bajty před
-programováním EPROM: v editoru programátoru, nebo ve zdrojovém textu (CORR: DB
-50h,00h). Pro příklad výše by to bylo 70 81.
+Korekce v EPROM. Korekce naťukaná po C zůstává v platnosti, dokud desku
+nevypneš, i přes RE a nové spuštění. Ta, kterou hodiny použijí po zapnutí
+napájení, jsou dva bajty na adresách 0403h a 0404h (bajty 3 a 4 souboru .bin),
+tak jak se čte: v souborech zde 50 00. Až budeš znát korekci své desky, změň
+tyto dva bajty před programováním EPROM: v editoru programátoru, nebo ve
+zdrojovém textu (CORR: DB 50h,00h). Pro příklad výše by to bylo 70 81.
 
 Využitá paměť
 -------------
 
-RAM 1F00h–1F2Bh (displej, proměnné, čas na 1F22h–1F24h) a zásobník pod 1FC0h.
-Zbytek RAM zůstává nedotčený.
+RAM 1F00h–1F2Bh (displej, proměnné, čas na 1F22h–1F24h), dva samostatné bajty
+na 1F33h a 1F3Bh a zásobník pod 1FC0h. Zbytek RAM zůstává nedotčený.
 
 Jak drží čas i při mačkání kláves
 ---------------------------------
@@ -151,9 +178,9 @@ Jak drží čas i při mačkání kláves
 Sekunda je sto průchodů hlavní smyčkou, každý asi 10 ms. Každý průchod trvá
 přesně stejně jako všechny ostatní, ať se ukazuje cokoli a mačká cokoli:
 obsluha displeje a kláves, stopky i obraz jsou napsané bez podmíněných skoků a
-každá ze třinácti cest obsluhou klávesy končí čekáním, které ji dorovná na
-délku té nejdelší. Setina stopek je jeden průchod, takže stopky jsou stejně
-přesné jako hodiny.
+každá cesta obsluhou klávesy končí čekáním, které ji dorovná na délku té
+nejdelší. Setina stopek je jeden průchod, takže stopky jsou stejně přesné jako
+hodiny.
 
 Autor a licence
 ---------------
