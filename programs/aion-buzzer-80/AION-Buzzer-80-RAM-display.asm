@@ -1,15 +1,16 @@
-; Distributed image: 976 bytes; see README.txt for loading.
+; Distributed image: 970 bytes; see README.txt for loading.
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Matěj "Wolf" Holyszewski
-; AION Buzzer 80 v1.0.1, approved brightness-ceiling release. Intel 8080, PMI-80.
-; Entry 1C00h, normal SP 1FD9h, stack 1FD5h..1FD8h, variables 1FD0h..1FD4h.
+; AION Buzzer 80 v1.0.2 (the RAM edition), brightness-ceiling release. Intel 8080, PMI-80.
+; Entry 1C00h, normal SP 1FD9h, stack 1FD5h..1FD8h, variables 1FCBh..1FCCh and 1FD0h..1FD4h.
+; 1.0.2: the image ends at 1FC9h. While EX 1C00 = is typed the monitor writes to 1FCDh-1FCFh
+; (PMI-80 C: from 1FCBh), where 1.0.1 had the shapes of its last characters, so D, E and F
+; (under PMI-80 C also B and C) were drawn wrong. The sound is as it was.
 ORG 1C00h
 START: DI
  LXI SP,1FD9h
  MVI A,8Ah
  OUT 0FBh
- MVI A,7Fh
- OUT 0F8h
 RESTART: LXI H,ORDER
  SHLD ORDERPTR
 ; Read pattern order (FF terminates/restarts), render P; select packed rows and bass pairs.
@@ -379,7 +380,7 @@ DRUMGATE: NOP
 FREQ1 EQU OSC1+1
 FREQ2 EQU OSC2+1
 DRUMOPS: DB 0AFh,0,79h,0,7Ah,0,7Ah,0A0h
-ORDERPTR: DW 0
+ORDERPTR EQU 1FCBh
 ROWPTR EQU 1FD0h
 BASSPTR EQU 1FD2h
 ROWS EQU 1FD4h

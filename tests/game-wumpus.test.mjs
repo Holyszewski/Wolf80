@@ -38,6 +38,50 @@ const expectedFont = {
   R: 0x2f, S: 0x12, T: 0x07, U: 0x41, W: 0x63, Y: 0x11,
 };
 
+// ---------------------------------------------------------------------------------------------
+// The packed texts, decoded independently of the program: five bits per symbol, the most
+// significant bit first, every message from a new byte, ended by symbol 0 and zero padding.
+// Symbols 10-31 and 5 are characters (the place in FONT: the hex digits 0-9, A-F, where 5 is
+// also the letter S, then T O R P L W M space H N ? - G U I Y); 1-4, 8 and 9 are numbers of the
+// game (the four neighbours, the cans left, the cave).
+// ---------------------------------------------------------------------------------------------
+const FONT_CHARS = '0123456789ABCDEF' + 'TORPLWM HN?-GUIY';   // the character of every FONT index
+const NUMBER_SYMBOL = { '\x01': 9, '\x02': 1, '\x03': 2, '\x04': 3, '\x05': 4, '\x06': 8 };
+const symbolOf = ch => ch in NUMBER_SYMBOL ? NUMBER_SYMBOL[ch] : ch === 'S' ? 5 : FONT_CHARS.indexOf(ch);
+const isCharacter = sym => sym === 5 || sym >= 10;
+function unpack(read, addr) {
+  const symbols = [];
+  let bits = 0, count = 0, next = addr;
+  for (;;) {
+    while (count < 5) { bits = (bits << 8) | read(next++); count += 8; }
+    const symbol = (bits >> (count - 5)) & 31;
+    count -= 5; bits &= (1 << count) - 1;
+    if (symbol === 0) break;
+    symbols.push(symbol);
+    assert.ok(symbols.length < 200, 'unterminated text');
+  }
+  assert.equal(bits, 0, 'the padding of the last byte is zero');
+  assert.equal(next - addr, Math.ceil(5 * (symbols.length + 1) / 8), 'no byte beyond the one with the end symbol');
+  return symbols;
+}
+// Every message equals its expected text, symbol by symbol, with the numbers as the symbols
+// 9 (cave), 1-4 (neighbours) and 8 (cans), and every character has the expected shape.
+function checkTexts(read, fontAt, table, texts) {
+  for (const [name, [addr, text]] of Object.entries(texts)) {
+    const symbols = unpack(read, addr);
+    assert.ok(symbols.every(sym => sym === 5 || (sym >= 1 && sym <= 4) || sym === 8 || sym === 9 || (sym >= 10 && sym <= 31)),
+      `${name}: only the symbols 0, 1-4, 5, 8, 9 and 10-31 are used`);
+    assert.ok(symbols.every(sym => sym < 32), `${name}: every FONT index is below 32`);
+    assert.deepEqual(symbols, [...text].map(symbolOf), name);
+    [...text].forEach((ch, i) => {
+      if (ch in NUMBER_SYMBOL) assert.equal(symbols[i], NUMBER_SYMBOL[ch], `${name}[${i}] is a number of the game`);
+      else assert.equal(fontAt(symbols[i]), table[ch], `${name}[${i}] ${JSON.stringify(ch)}`);
+    });
+  }
+  for (let i = 0; i < 32; i++) assert.equal(fontAt(i), table[FONT_CHARS[i]], `FONT[${i}]`);
+  assert.equal(fontAt(5), table.S, 'FONT[5] doubles as the letter S');
+}
+
 function setup(board, fw) {
   const profile = BOARD_PROFILES[board];
   const suffix = board === 'savia84' ? 'savia' : 'stone1';
@@ -49,15 +93,19 @@ function setup(board, fw) {
   assert.ok(s.CODE_END <= s.FONT, `code end ${s.CODE_END.toString(16)}`);
   assert.equal(s.FONT & 255, 0);
   assert.ok(s.FONT_END <= s.VARS && s.VARS_END <= 0x1f80);
-  assert.match(data.toString('utf8'), /version 0\.1\.4:/);
+  assert.match(data.toString('utf8'), /version 0\.2\.0:/);
   const lastBlock = [...asm.blocks].sort((a, b) => a.addr - b.addr).at(-1);
   assert.equal(lastBlock.addr + lastBlock.bytes.length, s.IMAGE_END);
   assert.equal(s.SIGNATURE, s.IMAGE_END - 12);
-  assert.deepEqual([...lastBlock.bytes.slice(-12)], [...Buffer.from('Wolf2026v014')]);
+  assert.deepEqual([...lastBlock.bytes.slice(-12)], [...Buffer.from('Wolf2026v020')]);
   for (const block of asm.blocks) {
     assert.ok(block.addr >= 0x1800 && block.addr + block.bytes.length <= s.VARS);
   }
   assert.equal(s.STACK_TOP, 0x1fc0);
+  assert.equal(s.ADJ, s.NUMS + 1, 'symbols 1-4: the neighbours');
+  assert.equal(s.CANS, s.NUMS + 8, 'symbol 8: the cans');
+  assert.equal(s.PLAYER, s.NUMS + 9, 'symbol 9: the cave');
+  assert.equal(s.NUMS >> 8, (s.NUMS + 9) >> 8, 'the numbers lie in one page (PUTCH sets only L)');
   const m = fw.create(roms);
   const at = ms => Math.round(ms * profile.clockHz / 1000);
   const run = ms => { m.run(at(ms)); assert.equal(m.cpu.halted, false); };
@@ -65,7 +113,13 @@ function setup(board, fw) {
   const put = (name, value) => m.write(s[name], value);
   const bytes = (name, n) => Array.from({ length: n }, (_, i) => m.read(s[name] + i));
   let active = false, minSp = s.STACK_TOP;
+  // The program no longer writes a character counter: POINTER is a byte pointer into the packed
+  // text. The events "window n of the message at ptr is shown" are therefore synthesised from the
+  // CPU: FILLW shows window 0 (the first six characters, six PUTCH calls), every later PUTCH
+  // call is one scroll step. `fill` marks the first window of a message (the title is not
+  // recorded, as the program never recorded it).
   const pointers = [];
+  let cur = 0, left = 0;
   const write = m.cpu.bus.write;
   m.cpu.bus.write = (addr, value) => {
     if (!active && m.cpu.pc >= s.START && m.cpu.pc < s.CODE_END) active = true;
@@ -75,25 +129,32 @@ function setup(board, fw) {
       minSp = Math.min(minSp, m.cpu.sp);
     }
     write(addr, value);
-    if (active && addr === s.POINTER + 1) pointers.push({ ptr: pointer(), cycles: m.cycles });
+  };
+  const cpuStep = m.cpu.step.bind(m.cpu);
+  m.cpu.step = () => {
+    const pc = m.cpu.pc;
+    if (active && pc === s.FILLW) {
+      cur = (m.cpu.h << 8) | m.cpu.l; left = 6;
+      if (cur !== s.TITLE) pointers.push({ ptr: cur, cycles: m.cycles, fill: true });
+    } else if (active && pc === s.PUTCH) {
+      if (left > 0) left--;
+      else { cur++; pointers.push({ ptr: cur, cycles: m.cycles }); }
+    }
+    cpuStep();
   };
   const output = m.cpu.bus.output;
   m.cpu.bus.output = (port, value) => {
     if (active && (port & 255) === 0xf8) assert.equal(value & 128, 0, 'PA7 must remain low');
     output(port, value);
   };
-  const pointer = () => m.read(s.POINTER) | (m.read(s.POINTER + 1) << 8);
+  const pointer = () => cur;
   startProgram(m, { id: 'wumpus', board, format: 'asm', start: '1800' }, data, {
     bootStates: at(profile.bootMs), holdStates: at(fw.holdMs), runKeys: fw.runKeys,
   });
   assert.ok(active);
   assert.deepEqual(bytes('MAP', 64), map.flat());
-  for (const [symbol, text] of Object.entries(messages)) {
-    assert.deepEqual(bytes(symbol, text.length + 1), [...Buffer.from(text), 0]);
-  }
-  for (const [char, mask] of Object.entries(expectedFont)) {
-    assert.equal(m.read(s.FONT + (char.charCodeAt(0) & 63)), mask, char);
-  }
+  const texts = Object.fromEntries(Object.entries({ ...messages, TITLE: 'WUMPUS' }).map(([name, text]) => [name, [s[name], text]]));
+  checkTexts(a => m.read(a), i => m.read(s.FONT + i), expectedFont, texts);
   const until = (condition, maxMs = 30000) => {
     const begin = m.cycles;
     while (!condition() && m.cycles - begin < at(maxMs)) run(1);
@@ -112,7 +173,7 @@ function setup(board, fw) {
     put('CANS', 3);
   };
   const begin = () => { tap('A'); ready(1); };
-  const seen = (symbol, from = 0) => pointers.slice(from).some(p => p.ptr === s[symbol]);
+  const seen = (symbol, from = 0) => pointers.slice(from).some(p => p.fill && p.ptr === s[symbol]);
   const fastUntil = condition => {
     m.pressKey('R'); until(condition, 15000); m.releaseKey('R'); run(10);
   };
@@ -201,11 +262,11 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
     const { m, s, tap, until, pointers, run, put, read, bytes, call } = h;
     tap('A');
     until(() => pointers.length >= 5);
-    // Select adjacent pointer updates within one message; message transitions are excluded.
+    // Select adjacent scroll steps within one message; the first window of a message (which
+    // stands longer) and message transitions are excluded.
     const durations = [];
     for (let i = 1; i < pointers.length; i++) {
-      if (pointers[i].ptr === pointers[i - 1].ptr + 1 &&
-          !Object.keys(messages).some(name => s[name] === pointers[i - 1].ptr)) {
+      if (!pointers[i].fill && !pointers[i - 1].fill && pointers[i].ptr === pointers[i - 1].ptr + 1) {
         durations.push((pointers[i].cycles - pointers[i - 1].cycles) / 2000);
       }
     }
@@ -216,8 +277,8 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
     until(() => pointers.length >= from + 12);   // enough steps whatever the layout drawn
     m.releaseKey('R'); run(10);
     const fast = [];
-    for (let i = from + 1; i < pointers.length; i++) if (pointers[i].ptr === pointers[i - 1].ptr + 1 &&
-        !Object.keys(messages).some(name => s[name] === pointers[i - 1].ptr)) {
+    for (let i = from + 1; i < pointers.length; i++) if (!pointers[i].fill && !pointers[i - 1].fill &&
+        pointers[i].ptr === pointers[i - 1].ptr + 1) {
       fast.push((pointers[i].cycles - pointers[i - 1].cycles) / 2000);
     }
     assert.ok(fast.length >= 3);
@@ -275,6 +336,7 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
       const from = pointers.length;
       if (held) m.pressKey('R');
       run(5);
+      assert.ok(pointers.length > from && pointers[from].fill && pointers[from].ptr === s[name], `${name}: FILLW shows the first window`);
       assert.equal(pointer(), s[name], name);
       const first = bytes('DISPLAY', 10);
       if (name === 'WUMPUS_CLOSE') {
@@ -309,8 +371,9 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
       m.cpu.h = s[name] >> 8; m.cpu.l = s[name] & 255;
       m.cpu.pc = s.SHOW;
       const last = s[name] + text.length - 6;
+      const from = pointers.length;
       m.pressKey('R');
-      until(() => pointer() === last);
+      until(() => pointers.length > from && pointer() === last);
       const begin = pointers.at(-1).cycles;
       if (!held) m.releaseKey('R');
       run(5);
@@ -376,7 +439,7 @@ for (const board of ['savia84', 'stone1']) for (const fw of BOARD_PROFILES[board
     from = pointers.length;
     tap('0');
     fastUntil(() => read('WAITING') === 1);
-    assert.equal(pointers.slice(from).filter(p => p.ptr === s.BATS_CLOSE).length, 2);
+    assert.equal(pointers.slice(from).filter(p => p.fill && p.ptr === s.BATS_CLOSE).length, 2);
     assert.ok(!seen('WUMPUS_CLOSE', from), 'a bat hides Wumpus in the warning sequence');
     // Supply an overlapping room directly to HAZARD, using the actual CPU.
     put('WUMPUS', 5); put('PIT1', 5); put('BAT1', 5); put('BAT2', 7);
@@ -484,6 +547,14 @@ test('board variants differ only in digit selection, with equal instruction timi
     GAS_TEXT: ' GAS IN ROOM ', EMPTY_TEXT: ' OUT OF GAS ',
     HUG_TEXT: ' GREAT- YOU GET A HUG FROM WUMPUS ', TITLE: ' WUMPUS  ',
   };
+  // The same messages with the numbers of the game explicit: \x01 = the cave, \x02-\x05 = the
+  // four neighbours, \x06 = the cans left (the '0' placeholders above are exactly these).
+  const pmiNumbered = {
+    ...pmiMessages,
+    ROOM_TEXT: pmiMessages.ROOM_TEXT.replace('IN 0', 'IN \x01').replace('0000', '\x02\x03\x04\x05'),
+    MISSED: pmiMessages.MISSED.replace(' 0 ', ' \x06 '),
+  };
+  assert.ok(!Object.values(pmiNumbered).some(text => text.includes('0')), 'every placeholder is a number');
   // Butterfield's generator, written independently of the assembler source.
   const pmiNext = st => {
     const t = st[0] + st[3] + 1;
@@ -504,25 +575,28 @@ test('board variants differ only in digit selection, with equal instruction timi
     const read = name => m.read(s[name]);
     const put = (name, value) => m.write(s[name], value);
     const bytes = (name, n) => Array.from({ length: n }, (_, i) => m.read(s[name] + i));
-    let active = false, minSp = s.STACK_TOP, lastPc = 0;
+    let active = false, minSp = s.STACK_TOP, lastPc = 0, keyAt = -Infinity;
     const writes = new Set();
+    // The program keeps no pointer in RAM any more. The events "window n of the message at ptr is
+    // shown" are synthesised from the CPU: FILL (HL = the packed text) shows window 0, the first
+    // nine characters; CHAR3 is reached once for every character appended, the first nine by FILL
+    // and every later one is one scroll step. `fill` marks the first window of a message.
     const pointers = [];
-    const pointer = () => m.read(0x1ffc) | (m.read(0x1ffd) << 8);
+    let cur = 0, left = 0;
+    const pointer = () => cur;
     const bus = m.cpu.bus.write;
     m.cpu.bus.write = (addr, value) => {
       const pc = m.cpu.pc;
       if (!active && pc >= s.START && pc < s.IMAGE_END) active = true;
       if (active) {
         const stack = addr >= s.VARS_END && addr < s.STACK_TOP;
-        const own = (addr >= s.VARS && addr < s.VARS_END) || addr === 0x1ffc || addr === 0x1ffd
-          || addr === s.CAVE || addr === s.LEFT_N || (addr >= s.ADJ && addr < s.ADJ + 4);
+        const own = addr >= s.VARS && addr < s.VARS_END;
         assert.ok(pc >= s.START && pc < s.IMAGE_END, `code outside the image (${pc.toString(16)}) wrote ${addr.toString(16)}`);
         assert.ok(stack || own, `game wrote ${addr.toString(16)}`);
         writes.add(addr);
         minSp = Math.min(minSp, m.cpu.sp);
       }
       bus(addr, value);
-      if (active && addr === 0x1ffd) pointers.push({ ptr: pointer(), cycles: m.cycles });
     };
     const output = m.cpu.bus.output;
     m.cpu.bus.output = (port, value) => {
@@ -534,6 +608,14 @@ test('board variants differ only in digit selection, with equal instruction timi
       const pc = m.cpu.pc;
       if (pc >= s.START && pc < s.IMAGE_END) lastPc = pc;
       else if (active) assert.fail(`the game runs outside its image, at ${pc.toString(16)}: no call into the ROM`);
+      if (active && pc === s.KEY1) keyAt = m.cycles;
+      if (active && pc === s.FILL) {
+        cur = (m.cpu.h << 8) | m.cpu.l; left = 9;
+        pointers.push({ ptr: cur, cycles: m.cycles, fill: true });
+      } else if (active && pc === s.CHAR3) {
+        if (left > 0) left--;
+        else { cur++; pointers.push({ ptr: cur, cycles: m.cycles }); }
+      }
       step();
     };
     startProgram(m, { id: 'wumpus-pmi80', board: 'pmi80', format: 'asm', start: '1C00' }, data, {
@@ -545,8 +627,11 @@ test('board variants differ only in digit selection, with equal instruction timi
       while (!condition() && m.cycles - begin < at(maxMs)) run(1);
       assert.ok(condition(), `timeout at PC ${m.cpu.pc.toString(16)}`);
     };
-    // True while the game waits in KEY for a key to be pressed (the first scan loop).
-    const waiting = () => lastPc >= s.KEY1 && lastPc < s.KEY1 + 7;
+    // True while the game waits in KEY for a key to be pressed: its first scan loop, KEY1, is
+    // entered once per scan (2.4 ms), so it was entered within the last 4 ms. (Sampling the program
+    // counter at the end of a run chunk does not work: the scan routine DISP now lies in the image
+    // and takes nearly all the time.)
+    const waiting = () => m.cycles - keyAt < at(4);
     const ready = () => until(waiting);
     const tap = (key, hold = 30) => { m.pressKey(key); run(hold); m.releaseKey(key); run(10); };
     const screen = () => {
@@ -559,7 +644,7 @@ test('board variants differ only in digit selection, with equal instruction timi
       map[player].forEach((v, i) => m.write(s.ADJ + i, v));
       put('CANS', 3);
     };
-    const seen = (symbol, from = 0) => pointers.slice(from).some(p => p.ptr === s[symbol]);
+    const seen = (symbol, from = 0) => pointers.slice(from).some(p => p.fill && p.ptr === s[symbol]);
     // Stops exactly before the generator is called, then sets its state and carries on.
     const decision = (symbol, state) => {
       let steps = 0;
@@ -582,12 +667,12 @@ test('board variants differ only in digit selection, with equal instruction timi
       tap, screen, lit, layout, seen, decision, call, writes, minSp: () => minSp };
   }
 
-  test(`pmi80 ${pmiFw.id}: assembles, fits, keeps the original map and texts, has no signature`, () => {
+  test(`pmi80 ${pmiFw.id}: assembles, fits, keeps the original map and texts, ends with its signature`, () => {
     const src = fs.readFileSync(new URL('programs/wumpus/wumpus-pmi80.asm', root), 'utf8');
     const asm = assemble(src);
     assert.deepEqual(asm.errors, []);
     const s = asm.symbols;
-    assert.match(src, /version 0\.2\.1:/);
+    assert.match(src, /version 0\.3\.0:/);
     assert.equal(s.START, 0x1c00);
     assert.ok(s.IMAGE_END <= s.VARS, `image end ${s.IMAGE_END.toString(16)}`);
     assert.ok(s.VARS_END < s.STACK_TOP - 16, 'room for the stack above the variables');
@@ -595,20 +680,32 @@ test('board variants differ only in digit selection, with equal instruction timi
     assert.ok(s.IMAGE_END <= 0x1fcb, 'the image ends below the area the monitor rewrites at start');
     const block = [...asm.blocks].sort((a, b) => a.addr - b.addr).at(-1);
     assert.equal(block.addr + block.bytes.length, s.IMAGE_END);
-    assert.equal(s.SIGNATURE, undefined, 'no room for the signature');
-    assert.ok(!src.includes('Wolf2026\',\'v'), 'no signature bytes');
+    assert.equal(s.SIGNATURE, s.IMAGE_END - 12, 'the signature closes the image');
+    assert.deepEqual([...block.bytes.slice(-12)], [...Buffer.from('Wolf2026v030')]);
+    // Everything the game writes is VARS..VARS_END plus the stack; nothing lies at 1FFCh and above.
+    assert.equal(s.VARS, 0x1fb2);
+    assert.equal(s.VARS_END, 0x1fda);
+    assert.equal(s.WNDW, s.VARS, 'the window of nine characters opens the variables');
+    assert.equal(s.ADJ, s.NUMS + 1, 'symbols 1-4: the neighbours');
+    assert.equal(s.CANS, s.NUMS + 8, 'symbol 8: the cans');
+    assert.equal(s.PLAYER, s.NUMS + 9, 'symbol 9: the cave');
+    assert.ok(s.WNDW + 9 <= s.NUMS && s.GAS + 3 <= s.RNG && s.NUMS >> 8 === (s.NUMS + 9) >> 8);
+    // FONT and KEYS are indexed by ADI on the low byte only: each must not cross a page.
+    assert.ok((s.FONT & 255) + 31 <= 255, 'FONT lies within one page');
+    assert.ok((s.KEYS & 255) + 8 <= 255, 'KEYS lies within one page');
     const image = new Uint8Array(0x10000);
     for (const b of asm.blocks) image.set(b.bytes, b.addr);
     assert.deepEqual([...image.subarray(s.MAP, s.MAP + 64)], map.flat());
     for (const [symbol, text] of Object.entries(pmiMessages)) {
       assert.ok(text.length >= 9, `${symbol} must fill the nine-character window`);
-      const codes = [...image.subarray(s[symbol], s[symbol] + text.length + 1)];
-      assert.equal(codes.at(-1), 0xff, `${symbol} terminator`);
-      [...text].forEach((c, i) => assert.equal(image[s.FONT + codes[i]], pmiGlyph[c], `${symbol}[${i}] ${c}`));
     }
-    assert.equal(s.ADJ - s.ROOM_TEXT, 32);
-    assert.equal(s.CAVE - s.ROOM_TEXT, 12);
-    assert.equal(s.LEFT_N - s.MISSED, 15);
+    // The packed texts decode to the expected ones, with the numbers as the symbols 9 (cave),
+    // 1-4 (neighbours) and 8 (cans), and every character has the expected shape.
+    checkTexts(a => image[a], i => image[s.FONT + i], pmiGlyph,
+      Object.fromEntries(Object.entries(pmiNumbered).map(([name, text]) => [name, [s[name], text]])));
+    const numbersIn = text => [...text].filter(c => c in NUMBER_SYMBOL).map(c => NUMBER_SYMBOL[c]);
+    assert.deepEqual(numbersIn(pmiNumbered.ROOM_TEXT), [9, 1, 2, 3, 4], 'cave, then the four neighbours');
+    assert.deepEqual(numbersIn(pmiNumbered.MISSED), [8], 'cans');
     // Nothing is called in the ROM: every CALL and jump target lies in the image (the running
     // tests also fail if the program ever executes outside it), and the game has its own font.
     for (const m of src.replace(/;.*$/gm, '').matchAll(/\b(?:CALL|JMP|[JC](?:NZ|Z|NC|C|PO|PE|P|M))\s+([0-9][0-9A-F]*H)\b/gi)) {
@@ -624,6 +721,7 @@ test('board variants differ only in digit selection, with equal instruction timi
       h.ready();
       assert.equal(h.pointer(), h.s.TITLE);
       assert.deepEqual(h.screen(), h.lit(' WUMPUS  '));
+      assert.deepEqual(h.bytes('WNDW', 9), [...' WUMPUS  '].map(symbolOf), 'the window holds FONT indexes');
       h.run(wait);
       assert.equal(h.pointer(), h.s.TITLE, 'the title stays until a key');
       h.tap(key);
@@ -645,29 +743,36 @@ test('board variants differ only in digit selection, with equal instruction timi
 
   test(`pmi80 ${pmiFw.id}: start, 252 ms scrolling in a nine-character window, warnings, move`, t => {
     const h = pmiSetup();
-    const { m, s, read, tap, ready, layout, pointers, screen } = h;
+    const { m, s, read, tap, ready, layout, pointers, screen, seen } = h;
     ready();
     assert.equal(new Set(h.bytes('PLAYER', 6)).size, 6);
     h.bytes('PLAYER', 6).forEach(v => assert.ok(v >= 0 && v < 16));
     assert.deepEqual(h.bytes('GAS', 3), [255, 255, 255]);
     assert.equal(read('CANS'), 3);
-    // The last window of a message stays and is shown by the monitor's own DISP.
-    const lastWindow = m.read(0x1ffc) | (m.read(0x1ffd) << 8);
+    // The last window of a message stays and is shown by the game's own DISP.
+    const lastWindow = h.pointer();
     assert.ok(lastWindow > 0x1c00 && lastWindow < s.IMAGE_END);
     // Player 2, warnings after the move to cave 0: bats in 11, a pit in 8, the Wumpus in 5.
     layout([2, 5, 8, 13, 11, 14]);
     const from = pointers.length;
     tap('0');
+    // Mid-scroll the cave number shows, read from the variable PLAYER (symbol 9).
+    h.until(() => seen('ROOM_TEXT', from) && h.pointer() === s.ROOM_TEXT + 4);
+    h.run(10);
+    assert.deepEqual(screen(), h.lit(' ARE IN 0'));
     ready();
     assert.equal(read('PLAYER'), 0);
     const order = pointers.slice(from).map(p => p.ptr).filter((p, i, a) => i === 0 || a[i - 1] !== p);
     const starts = order.filter(p => [s.BATS_CLOSE, s.PIT_CLOSE, s.WUMPUS_CLOSE, s.ROOM_TEXT].includes(p));
     assert.deepEqual(starts, [s.BATS_CLOSE, s.PIT_CLOSE, s.WUMPUS_CLOSE, s.ROOM_TEXT]);
-    assert.deepEqual(h.bytes('CAVE', 1), [0]);
     assert.deepEqual(h.bytes('ADJ', 4), [2, 5, 8, 11]);
     // The last window of a warning stands for a step and about 1.2 s before the next message.
     const all = pointers.slice(from);
-    const between = (a, b) => (all.find(p => p.ptr === b).cycles - all.find(p => p.ptr === a).cycles) / pmiProfile.clockHz * 1000;
+    const between = (a, b) => {
+      const ia = all.findIndex(p => p.ptr === a), ib = all.findIndex((p, i) => i > ia && p.ptr === b);
+      assert.ok(ia >= 0 && ib > ia, `window ${a.toString(16)} is followed by ${b.toString(16)}`);
+      return (all[ib].cycles - all[ia].cycles) / pmiProfile.clockHz * 1000;
+    };
     for (const [last, next] of [[s.BATS_CLOSE + 2, s.PIT_CLOSE], [s.PIT_CLOSE + 1, s.WUMPUS_CLOSE], [s.WUMPUS_CLOSE + 4, s.ROOM_TEXT]]) {
       const ms = between(last, next);
       assert.ok(ms > 1350 && ms < 1550, `the last window stood for ${ms.toFixed(0)} ms`);
@@ -678,9 +783,10 @@ test('board variants differ only in digit selection, with equal instruction timi
       assert.ok(ms > 560 && ms < 640, `the first window stood for ${ms.toFixed(0)} ms`);
     }
     // The ROOM_TEXT scroll: 28 steps of 252 ms; the last window stays on the display.
-    const room = pointers.slice(from).filter(p => p.ptr >= s.ROOM_TEXT && p.ptr <= s.ROOM_TEXT + 28);
-    assert.deepEqual(room.map(p => p.ptr), Array.from({ length: 29 }, (_, i) => s.ROOM_TEXT + i).slice(0, room.length));
-    assert.equal(room.length, 29);
+    const roomFrom = all.findIndex(p => p.fill && p.ptr === s.ROOM_TEXT);
+    assert.ok(roomFrom >= 0);
+    const room = all.slice(roomFrom);
+    assert.deepEqual(room.map(p => p.ptr), Array.from({ length: 29 }, (_, i) => s.ROOM_TEXT + i));
     for (let i = 1; i < room.length; i++) {
       const ms = (room[i].cycles - room[i - 1].cycles) / pmiProfile.clockHz * 1000;
       assert.ok(ms > 252 * 0.95 && ms < 252 * 1.05, `step ${i}: ${ms.toFixed(1)} ms`);
@@ -691,7 +797,7 @@ test('board variants differ only in digit selection, with equal instruction timi
     layout([0, 15, 7, 13, 12, 14]);
     const replay = pointers.length;
     tap('7');                                    // not a neighbour: the message scrolls again
-    h.until(() => pointers.slice(replay).some(p => p.ptr === s.ROOM_TEXT + 28));
+    h.until(() => seen('ROOM_TEXT', replay) && h.pointer() === s.ROOM_TEXT + 28);
     h.run(300);
     tap('5');
     h.run(50);
@@ -812,18 +918,25 @@ test('board variants differ only in digit selection, with equal instruction timi
     assert.deepEqual(h.screen(), h.lit(' ROOM?   '));
     from = h.pointers.length;
     h.tap('2');
+    // The number of cans shows (read from CANS, symbol 8) while MISSED scrolls past it.
+    const missedWindow = () => h.seen('MISSED', from) && h.pointer() === h.s.MISSED + 9;
+    h.until(missedWindow);
+    h.run(10);
+    assert.deepEqual(h.screen(), h.lit(' MISSED - ONLY 2 CANS LEFT '.slice(9, 18)));
     h.ready();
     assert.equal(h.read('CANS'), 2);
     assert.deepEqual(h.bytes('GAS', 3), [255, 255, 2]);
     assert.ok(h.seen('MISSED', from));
-    assert.equal(h.read('LEFT_N'), 2);
     assert.ok([4, 7, 10, 13].includes(h.read('WUMPUS')));
     h.tap('=');
     h.ready();
+    from = h.pointers.length;
     h.tap('5');
+    h.until(missedWindow);
+    h.run(10);
+    assert.deepEqual(h.screen(), h.lit(' MISSED - ONLY 1 CANS LEFT '.slice(9, 18)));
     h.ready();
     assert.equal(h.read('CANS'), 1);
-    assert.equal(h.read('LEFT_N'), 1);
     assert.deepEqual(h.bytes('GAS', 3), [255, 5, 2]);
     const target = [2, 5, 8, 11].find(c => c !== h.read('WUMPUS') && c !== 5 && c !== 2);
     from = h.pointers.length;
@@ -873,7 +986,9 @@ test('board variants differ only in digit selection, with equal instruction timi
     // Waiting for a key stirs the generator with the time spent, and a pick avoids all six places.
     h.layout([2, 5, 8, 13, 11, 14]);
     for (let i = 0; i < 30; i++) assert.ok(![2, 5, 8, 13, 11, 14].includes(h.call('PICK')));
-    assert.ok(h.writes.has(0x1ffc) && h.writes.has(0x1ffd), 'the game keeps its display pointer at 1FFCh');
-    assert.ok([...h.writes].every(a => a < 0x1ffe), 'nothing from 1FFEh up is written');
+    assert.ok(!h.writes.has(0x1ffc) && !h.writes.has(0x1ffd), 'the display pointer at 1FFCh is gone');
+    assert.ok([...h.writes].every(a => a < 0x1ffc), 'nothing from 1FFCh up is written');
+    assert.ok([...h.writes].every(a => (a >= h.s.VARS && a < h.s.VARS_END) || (a >= h.s.VARS_END && a < h.s.STACK_TOP)));
+    assert.ok([...h.writes].some(a => a >= h.s.WNDW && a < h.s.WNDW + 9), 'the window is written');
   });
 }

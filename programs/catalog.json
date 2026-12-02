@@ -119,7 +119,7 @@
       "file": "aion-buzzer-80/AION-Buzzer-80-RAM-display.hex",
       "format": "ihex",
       "start": "1C00",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Matěj \"Wolf\" Holyszewski",
       "sound": true,
       "help": {
@@ -187,7 +187,7 @@
       "file": "wumpus/wumpus-pmi80.asm",
       "format": "asm",
       "start": "1C00",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "author": {
         "cs": "Stan Ockers podle hry Gregoryho Yoba; port projekt Wolf80",
         "en": "Stan Ockers after Gregory Yob's game; ported by the Wolf80 project"
@@ -430,7 +430,7 @@
       "file": "wumpus/wumpus-savia.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.4",
+      "version": "0.2.0",
       "author": {
         "cs": "Stan Ockers podle hry Gregoryho Yoba; port projekt Wolf80",
         "en": "Stan Ockers after Gregory Yob's game; ported by the Wolf80 project"
@@ -670,7 +670,7 @@
       "file": "wumpus/wumpus-stone1.asm",
       "format": "asm",
       "start": "1800",
-      "version": "0.1.4",
+      "version": "0.2.0",
       "author": {
         "cs": "Stan Ockers podle hry Gregoryho Yoba; port projekt Wolf80",
         "en": "Stan Ockers after Gregory Yob's game; ported by the Wolf80 project"

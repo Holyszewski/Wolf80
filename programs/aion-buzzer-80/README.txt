@@ -1,4 +1,4 @@
-AION BUZZER 80 — 1.0.1
+AION BUZZER 80 — 1.0.2 (RAM), 1.0.1 (EPROM 2708)
 ČESKY
 
 Autor: Matěj „Wolf“ Holyszewski, 2026.
@@ -34,10 +34,13 @@ formát příkazu L. BIN načtěte na 1C00h. Start je vždy 1C00h.
 Po nahrání v původním monitoru zadejte = EX 1 C 0 0 =.
 Demo se opakuje, RE jej ukončí resetem.
 Na skutečném PMI lze bajty z RAM listingu zadat po adresách ručně.
-Obraz BIN má 976 bajtů, kód a data: 1C00h–1FCFh. RAM verze nemá podpis.
-Pracovní proměnné: 1FD0h–1FD4h, normální SP=1FD9h, skutečný zásobník
-1FD5h–1FD8h. Celkově demo při běhu používá oblast 1C00h–1FD8h;
+Obraz má 970 bajtů, kód a data: 1C00h–1FC9h. RAM verze nemá podpis.
+Pracovní proměnné: 1FCBh–1FCCh a 1FD0h–1FD4h, normální SP=1FD9h, skutečný
+zásobník 1FD5h–1FD8h. Celkově demo při běhu používá oblast 1C00h–1FD8h;
 od 1FD9h je zápisník monitoru, který distribuční obraz neobsahuje.
+Obraz musí končit pod 1FCBh: při zadávání EX si monitor přepisuje paměť
+od 1FCDh (PMI-80 C od 1FCBh). Verze 1.0.1 sahala do 1FCFh a monitor jí
+přepsal tvary posledních znaků.
 
 DRUHÁ EPROM 2708: PROGRAMOVÁNÍ A SPUŠTĚNÍ
 BIN má přesně 1024 bajtů pro druhou 2708, CPU adresy 0400h–07FFh.
@@ -123,6 +126,10 @@ stránkové tabulky a oddělení šablon, proměnných, zásobníku a zápisník
 
 STRUČNÝ CHANGELOG
 Úprava distribuce: odstraněn podpis z RAM verzí; podpis ponechán pouze v 2708.
+1.0.2, jen RAM verze (v repozitáři Wolf80): obraz zkrácen na 970 bajtů, aby
+končil pod 1FCBh; ve verzi 1.0.1 monitor při zadávání EX přepsal tvary znaků
+D, E, F (PMI-80 C i B, C), které se pak na displeji kreslily špatně. Zvuk je
+stejný. Verze pro 2708 zůstává 1.0.1, vada se jí netýká.
 1.0.1, úprava distribuce: ponechány dvě verze s displejem pro RAM a 2708;
 sjednocen návod a technický popis do česko-anglického TXT; zachovány ASM,
 HEX, BIN a listing; doplněn podpis WOLF/2026 pouze v 2708; odstraněny distribuční nástroje.
@@ -131,7 +138,7 @@ HEX, BIN a listing; doplněn podpis WOLF/2026 pouze v 2708; odstraněny distribu
 
 ======================================================================
 ENGLISH
-AION BUZZER 80 — 1.0.1
+AION BUZZER 80 — 1.0.2 (RAM), 1.0.1 (EPROM 2708)
 
 Author: Matěj “Wolf” Holyszewski, 2026.
 I created the program, music data and documentation using AI — OpenAI Codex.
@@ -162,8 +169,11 @@ Load BIN at 1C00h. Start directly at 1C00h after loading:
 = EX 1 C 0 0 = in the original monitor.
 The demo loops automatically; RE resets it. Addressed bytes in the RAM listing
 can also be entered manually on a physical PMI.
-BIN: 976 bytes, code/data at 1C00h–1FCFh. The RAM edition has no signature.
-Runtime variables: 1FD0h–1FD4h. Normal SP=1FD9h; actual stack=1FD5h–1FD8h.
+Image: 970 bytes, code/data at 1C00h–1FC9h. The RAM edition has no signature.
+Runtime variables: 1FCBh–1FCCh and 1FD0h–1FD4h. Normal SP=1FD9h; actual
+stack=1FD5h–1FD8h. The image must end below 1FCBh: while EX is typed the
+monitor writes to memory from 1FCDh up (PMI-80 C from 1FCBh). Version 1.0.1
+reached 1FCFh and the monitor overwrote the shapes of its last characters.
 Runtime use extends through 1FD8h; monitor workspace starts at 1FD9h
 and is excluded from the distributed image.
 
@@ -252,6 +262,10 @@ lookups and separation of templates, variables, stack and monitor workspace.
 
 BRIEF CHANGELOG
 Distribution revision: removed signature from RAM editions; retained it only in 2708.
+1.0.2, RAM edition only (in the Wolf80 repository): the image is shortened to
+970 bytes so that it ends below 1FCBh; in 1.0.1 the monitor overwrote, while EX
+was typed, the shapes of D, E and F (PMI-80 C also B and C), which were then
+drawn wrong. The sound is the same. The 2708 edition stays 1.0.1, it is not affected.
 1.0.1 distribution revision: retained two display editions for RAM and 2708;
 combined instructions and technical description into Czech/English TXT;
 retained ASM, HEX, BIN and listing; added WOLF/2026 signature only to 2708; removed bundled tools.

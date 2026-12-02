@@ -195,6 +195,24 @@ test('AION Buzzer 80: the assembler rebuilds the distributed HEX, and it plays t
   assert.deepEqual(asm.errors, []);
   const hex = parseIntelHex(fs.readFileSync(new URL('programs/' + p.file, root), 'utf8'));
   assert.deepEqual(image(asm.blocks), image(hex));
+  // The monitors write to RAM from 1FCBh up while EX is typed: the image must end below, or the
+  // program starts with its last bytes spoilt (1.0.1 lost the shapes of its last characters).
+  const end = Math.max(...hex.map(b => b.addr + b.bytes.length));
+  assert.ok(end <= 0x1fcb, `the image ends at ${(end - 1).toString(16)}`);
+  for (const fw of BOARD_PROFILES.pmi80.firmware) {
+    const m = fw.create(ROMS), at = t => Math.round(t * BOARD_PROFILES.pmi80.clockHz / 1000);
+    let entered = false;
+    const step = m.cpu.step.bind(m.cpu);
+    m.cpu.step = () => {
+      if (!entered && m.cpu.pc === 0x1c00) {      // the jump of EX: the image must be whole
+        entered = true;
+        for (const b of hex) b.bytes.forEach((v, i) => assert.equal(m.read(b.addr + i), v, `${fw.id}: ${(b.addr + i).toString(16)} at the start`));
+      }
+      step();
+    };
+    startProgram(m, p, fileOf(p), { bootStates: at(BOARD_PROFILES.pmi80.bootMs), holdStates: at(fw.holdMs), runKeys: fw.runKeys });
+    assert.ok(entered, `${fw.id}: the program was started`);
+  }
   const pmi = start(p);
   pmi.run(ms(500));
   pmi.takeAudio();

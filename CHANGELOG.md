@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Wumpus, 0.3.0 for the PMI-80 and 0.2.0 for the Savia-84 and the Stone 1: the texts are packed at five bits per character and unpacked into the window of the display as they scroll. What is shown and how long is the same. The PMI-80 version is 933 bytes instead of 970 and has the Wolf2026 signature again; the Savia-84 and Stone 1 versions are 1191 bytes to enter instead of 1298.
+- AION Buzzer 80, 1.0.2 (the RAM edition): the image is 970 bytes and ends at 1FC9h. While `EX 1C00 =` is typed the monitor writes to 1FCDh-1FCFh (PMI-80 C from 1FCBh), where 1.0.1 had the shapes of its last characters, so the display drew D, E and F wrong (as 8, 8, 9 under the factory monitor; under PMI-80 C also B and C). The sound is unchanged.
+- Assembler: a name defined twice is reported as an error (the check was there but never reached the list of errors, and the first definition was silently used).
+
 ## 1.2.0 – 2026-11-29
 
 - Loading from tape: Load file in Memory takes a `.wav` recording in the factory PMI-80 format (Export WAV, or a real board's SAVE), reads its blocks without a monitor and writes them one after another from the given address. The input circuit is modelled as a detector that works at any volume; the board can also play a recording into its tape input for the factory monitor's L (LOAD), which the tests use (`docs/pmi80.md`).

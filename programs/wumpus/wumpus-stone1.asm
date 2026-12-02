@@ -1,4 +1,4 @@
-; Wumpus for the Stone 1, version 0.1.4: a port of Wumpus by Stan Ockers
+; Wumpus for the Stone 1, version 0.2.0: a port of Wumpus by Stan Ockers
 ; (The First Book of KIM, Hayden, 1977/78) from the KIM-1.
 ;
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -10,15 +10,21 @@
 ; Hex keys move/aim; = throws, cancels aiming, or restarts after the ending.
 ; WUMPUS waits for a fresh key. English text uses digits 2-7 only (8/9-digit panels).
 ; Changes: own I/O, 252 ms scrolling, hold any key for 5x speed, TICK seed mixing.
+; The texts are packed, five bits per character, as in the PMI-80 version: a symbol is the
+; place of its character in the table of shapes, and the next character is unpacked into the
+; six-character window at every step of the scrolling.
 ; Changes: added title, restart and throw cancellation; invalid keys cannot move you.
 ; Preserved: hidden Wumpus, bat transport into gas, and "ONLY 1 CANS LEFT".
-; RAM: code/tables 1800h-1CC5h, font/signature 1E00h-1E4Bh; variables 1F00h-1F27h.
+; RAM: code/tables 1800h-1C7Ah, shapes/signature 1E00h-1E2Bh; variables 1F00h-1F3Dh.
 ; Stack: 1F80h-1FBFh, SP=1FC0h. No monitor calls; Stone 1 and STONE-PMI supported.
 ; Intel 8080 / project TASM syntax, no Z80 extensions. Start: EX 1800 =. End: Reset.
 ; Manual entry: assemble this source; load every addressed byte from the listing at 1800h
 ; and 1E00h (hex bytes, no relocation). Entry bytes: F3 31 C0 1F 3E 88 D3 FB.
 ;
 ; Versions:
+; 0.2.0  the texts are packed at five bits per character and unpacked as they scroll (1191
+;        bytes to enter instead of 1298, what is shown is the same); the table of shapes has
+;        the 32 characters used
 ; 0.1.4  a key press stirs both bytes of the scan counter into the generator and runs it
 ;        sixteen times, so the first layout after a start no longer comes out in a row
 ; 0.1.3  W is the small u (c,d,e) as in the original KIM-1 game, no longer f,b,g,d
@@ -52,7 +58,7 @@ BLANK:  MVI M,7Fh
         DCR B
         JNZ BLANK
         LXI H,TITLE
-        CALL RENDER
+        CALL FILLW
         CALL WAIT_KEY
         CALL RELEASE
 
@@ -310,18 +316,16 @@ SEED_CHECK:
         STA RNG
         RET
 
-; The last six text characters remain visible. Markers 1..6 insert cave/can digits.
-SHOW:   SHLD POINTER
+; The last six text characters remain visible. The texts are packed, five bits per symbol.
+SHOW:   CALL FILLW
         XRA A
         STA WAITING
-        CALL RENDER
         LXI B,FIRST_FRAMES
         JMP SHOW_DELAY
 SHOW_FRAME:
-        LHLD POINTER
-        CALL RENDER
+        CALL PUTCH
         LXI B,SCROLL_FRAMES
-        MOV A,M       ; RENDER leaves HL just beyond the six-character window
+        LDA NEXTS     ; the symbol after the window
         ORA A
         JNZ SHOW_DELAY
         LXI B,FIRST_FRAMES ; the last window gets the same pause as the first
@@ -351,50 +355,69 @@ COUNT_FRAME:
         ORA C
         JNZ SHOW_DELAY
 STEP_TEXT:
-        LHLD POINTER
-        LXI D,6
-        DAD D
-        MOV A,M
+        LDA NEXTS
         ORA A
         RZ
-        LHLD POINTER
-        INX H
-        SHLD POINTER
         JMP SHOW_FRAME
-RENDER: LXI D,DISPLAY+2
-        MVI B,6
-RENDER_LOOP:
-        MOV A,M
-        INX H
-        CPI 7
-        JNC CHARACTER
-        PUSH H                  ; codes 1-6: a number of the game as a hex digit
-        PUSH B
-        MOV C,A
-        MVI B,0
-        LXI H,NUMBERS-1
-        DAD B
-        MOV L,M
-        MVI H,HIGH(VARS)
-        MOV A,M
-        POP B
-        POP H
-        CPI 10                  ; its character: '0'-'9' or A-F (codes 1-6)
-        JC HEX_DIGIT
-        SUI 39h
-HEX_DIGIT:
-        ADI 30h
-CHARACTER:
-        PUSH H
-        ANI 3Fh
+; FILLW: the first six characters of the packed text at HL into the window.
+FILLW:  SHLD POINTER
+        MVI A,80h               ; no bit left: the first one loads a byte
+        STA SBITS
+        CALL GETS
+        MVI A,6
+FILLW1: PUSH PSW
+        CALL PUTCH
+        POP PSW
+        DCR A
+        JNZ FILLW1
+        RET
+; PUTCH: the window moves by one place and the character of the symbol in NEXTS comes at its
+; end; then the following symbol is read. Symbols below 10 are numbers of the game (NUMS), but
+; 5, which is the character S.
+PUTCH:  LDA NEXTS
+        CPI 10
+        JNC PUTCH1
+        CPI 5
+        JZ PUTCH1
+        ADI LOW(NUMS)
         MOV L,A
-        MVI H,HIGH(FONT)
+        MVI H,HIGH(NUMS)
         MOV A,M
-        STAX D
-        INX D
-        POP H
+PUTCH1: MOV L,A
+        MVI H,HIGH(FONT)        ; (FONT begins a page)
+        MOV A,M
+        PUSH PSW
+        LXI H,DISPLAY+2
+        MVI B,5
+PUTCH2: INX H
+        MOV A,M
+        DCX H
+        MOV M,A
+        INX H
         DCR B
-        JNZ RENDER_LOOP
+        JNZ PUTCH2
+        POP PSW
+        MOV M,A
+; GETS: the next five bits of the text into NEXTS (0 = the end of the message).
+GETS:   LHLD POINTER
+        LDA SBITS
+        MOV C,A
+        MVI E,08h               ; five bits into E: the bit set here falls out after the fifth
+GETS1:  MOV A,C
+        ADD A
+        JNZ GETS2
+        MOV A,M                 ; the next byte of the text; the carry shifted in marks its end
+        INX H
+        RAL
+GETS2:  MOV C,A
+        MOV A,E
+        RAL
+        MOV E,A
+        JNC GETS1
+        STA NEXTS
+        MOV A,C
+        STA SBITS
+        SHLD POINTER
         RET
 
 WAIT_KEY:
@@ -501,62 +524,64 @@ MAP:    DB 2,5,8,11, 2,3,4,14, 0,1,3,5, 1,2,4,6
 KEYS:   DB 0,4,8,17,13,12,9,5,1
         DB 2,6,10,17,15,14,11,7,3
         DB 0FFh,17,17,0FFh,17,17,0FFh,0FFh,16
-; where the numbers of the codes 1-6 are: the room, four tunnels, the cans
-NUMBERS: DB LOW(PLAYER),LOW(ADJ),LOW(ADJ+1),LOW(ADJ+2),LOW(ADJ+3),LOW(CANS)
-TITLE:  DB 'WUMPUS',0
+; The texts, five bits per symbol, the first bit of a symbol first, each from a new byte.
+; Symbols 10-31 and 5 are characters (their place in FONT), 0 ends a message, the others
+; below 10 say which number of the game is shown there.
+TITLE:
+        DB 0AFh,6Dh,3Eh,94h,00h      ; WUMPUS
 ROOM_TEXT:
-        DB ' YOU ARE IN ',1,' - TUNNELS LEAD TO ',2,3,4,5,' ',0
-BUMP:   DB ' OOPS - BUMPED A WUMPUS  ',0
-MISSED: DB ' MISSED - ONLY ',6,' CANS LEFT ',0
+        DB 0BFh,0E3h,0DBh,0AAh,4Eh,0BFh,0B3h,74h,0DFh,77h,87h,73h,97h,50h,0B7h,0A3h,94h,0DBh,0C2h,37h,08h,86h,4Bh,80h      ; _YOU_ARE_IN_r_-_TUNNELS_LEAD_TO_abcd_
+BUMP:
+        DB 0BCh,63h,32h,0DFh,77h,5Fh,6Dh,37h,36h,0EAh,0BDh,7Bh,69h,0F4h,0B7h,0B8h,00h      ; _OOPS_-_BUMPED_A_WUMPUS__
+MISSED:
+        DB 0BDh,0BCh,52h,0B9h,0B7h,0DDh,0E3h,9Ah,7Eh,0E8h,0BBh,15h,92h,0DEh,8Eh,7Ch,2Eh,00h      ; _MISSED_-_ONLY_n_CANS_LEFT_
 LOSE_TEXT:
-        DB ' YOU LOSE ',0
+        DB 0BFh,0E3h,0DBh,0D2h,25h,75h,0C0h      ; _YOU_LOSE_
 ROOM_QUERY:
-        DB ' ROOM? ',0
+        DB 0BCh,0A3h,1Bh,6Ah,0E0h      ; _ROOM?_
 WUMPUS_CLOSE:
-        DB ' WUMPUS CLOSE',0
+        DB 0BDh,7Bh,69h,0F4h,0B7h,65h,22h,57h,00h      ; _WUMPUS_CLOSE
 PIT_CLOSE:
-        DB ' PIT CLOSE',0
+        DB 0BCh,0FDh,0Bh,0B2h,91h,2Bh,80h      ; _PIT_CLOSE
 BATS_CLOSE:
-        DB ' BATS CLOSE ',0
+        DB 0BAh,0D5h,02h,0DDh,94h,89h,5Dh,70h,00h      ; _BATS_CLOSE_
 EATEN_TEXT:
-        DB ' HA HA WUMPUS GOT YOU ',0
+        DB 0BEh,15h,7Ch,2Ah,0F5h,0EDh,0A7h,0D2h,0DFh,91h,85h,0FFh,1Eh,0DCh,00h      ; _HA_HA_WUMPUS_GOT_YOU_
 BAT_SNATCH:
-        DB ' SUPERBAT SNATCH ',0
+        DB 0B9h,7Bh,37h,49h,6Ah,85h,0CBh,95h,41h,98h,0B8h,00h      ; _SUPERBAT_SNATCH_
 PIT_TEXT:
-        DB ' YYIIEEE FELL IN PIT ',0
+        DB 0BFh,0FFh,0EFh,39h,0CEh,0BBh,0DDh,4Ah,5Fh,0D9h,0BCh,0FDh,0Bh,80h      ; _YYIIEEE_FELL_IN_PIT_
 GAS_TEXT:
-        DB ' GAS IN ROOM ',0
+        DB 0BFh,14h,5Bh,0FBh,37h,94h,63h,6Bh,80h      ; _GAS_IN_ROOM_
 EMPTY_TEXT:
-        DB ' OUT OF GAS ',0
+        DB 0BCh,7Bh,0Bh,0C5h,0F7h,0E2h,8Bh,70h,00h      ; _OUT_OF_GAS_
 HUG_TEXT:
-        DB '     GREAT- YOU GET A HUG FROM WUMPUS ',0
+        DB 0BDh,0EFh,7Bh,0F2h,4Eh,54h,37h,7Fh,0C7h,0B7h,0E3h,0A1h,75h,5Fh,1Dh,0E5h,0DFh,28h,0DAh,0F5h,0EDh,0A7h,0D2h,0DCh,00h      ; _____GREAT-_YOU_GET_A_HUG_FROM_WUMPUS_
 CODE_END:
 
-; ASCII & 3Fh, active-low segments, PA7 always zero. Standard monitor digits.
+; The shapes of the 32 characters, active-low segments, PA7 always zero: the hex digits
+; (5 is also S), then T O R P L W M space H N ? - G U I Y.
         ORG 1E00h
-FONT:   DB 7Fh,08h,03h,46h,21h,06h,0Eh,42h
-        DB 09h,7Bh,7Fh,7Fh,47h,48h,2Bh,23h
-        DB 0Ch,7Fh,2Fh,12h,07h,41h,7Fh,63h
-        DB 7Fh,11h,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh
-        DB 7Fh,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh,7Fh
-        DB 7Fh,7Fh,7Fh,7Fh,7Fh,3Fh,7Fh,7Fh
-        DB 40h,79h,24h,30h,19h,12h,02h,78h
-        DB 00h,10h,7Fh,7Fh,7Fh,7Fh,7Fh,2Ch
+FONT:   DB 40h,79h,24h,30h,19h,12h,02h,78h,00h,10h,08h,03h,46h,21h,06h,0Eh
+        DB 07h,23h,2Fh,0Ch,47h,63h,48h,7Fh,09h,2Bh,2Ch,3Fh,42h,41h,7Bh,11h
 FONT_END:
-SIGNATURE: DB 'Wolf2026','v014'
+SIGNATURE: DB 'Wolf2026','v020'
 IMAGE_END:
 
 ; Variables are not emitted: persistent RNG survives a monitor reset/reload.
 VARS    EQU 1F00h
-PLAYER  EQU VARS
-WUMPUS  EQU VARS+1
-PIT1    EQU VARS+2
-PIT2    EQU VARS+3
-BAT1    EQU VARS+4
-BAT2    EQU VARS+5
-GAS     EQU VARS+6
-CANS    EQU VARS+9
-ADJ     EQU VARS+10
+NUMS    EQU VARS+40     ; the numbers shown in the texts lie at NUMS + their symbol
+ADJ     EQU NUMS+1      ; symbols 1-4: the four neighbours
+CANS    EQU NUMS+8      ; symbol 8: the cans left
+PLAYER  EQU NUMS+9      ; symbol 9: the cave
+WUMPUS  EQU PLAYER+1
+PIT1    EQU PLAYER+2
+PIT2    EQU PLAYER+3
+BAT1    EQU PLAYER+4
+BAT2    EQU PLAYER+5
+GAS     EQU PLAYER+6
+SBITS   EQU VARS+60     ; the bits of the text not yet used
+NEXTS   EQU VARS+61     ; the symbol after the window
 WARN_INDEX EQU VARS+14
 PHASE   EQU VARS+15
 WAITING EQU VARS+16
@@ -568,5 +593,5 @@ TICK    EQU VARS+21
 RNG     EQU VARS+23
 DISPLAY EQU VARS+28
 POINTER EQU VARS+38
-VARS_END EQU VARS+40
+VARS_END EQU VARS+62
         END
