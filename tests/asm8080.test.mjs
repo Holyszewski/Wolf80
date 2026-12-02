@@ -65,3 +65,11 @@ test('errors name the line', () => {
   const r = assemble(' ORG 0\n MOV A,Q\n JMP NOWHERE\n MVI A,300');
   assert.deepEqual(r.errors.map(e => e.line), [2, 3, 4]);
 });
+
+test('a name defined twice is an error and the first definition counts', () => {
+  const r = assemble(' ORG 1C00h\nA1: NOP\nA1: MVI A,1\nV EQU 5\nV EQU 6\n JMP A1\n MVI B,V');
+  assert.deepEqual(r.errors, [{ line: 3, message: 'A1 defined twice' }, { line: 5, message: 'V defined twice' }]);
+  assert.equal(r.symbols.A1, 0x1c00);
+  assert.equal(r.symbols.V, 5);
+  assert.deepEqual(bytesOf(r), [0x00, 0x3e, 0x01, 0xc3, 0x00, 0x1c, 0x06, 0x05], 'the line itself is still assembled');
+});

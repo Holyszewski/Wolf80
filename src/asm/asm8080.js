@@ -119,12 +119,19 @@ function stripComment(line) {
 export function assemble(source) {
   const lines = source.split(/\r?\n/);
   const symbols = new Map();
+  const twice = new Set();      // lines that define a name already defined: the first one counts
   let errors = [], listing = [], blocks = [];
 
   for (const pass of [1, 2]) {
     let pc = 0, block = null;
     errors = []; listing = []; blocks = [];
     const lookup = name => symbols.get(name) ?? (pass === 1 ? 0 : undefined);
+    // A name is defined once: a second definition is an error and changes nothing.
+    const define = (name, value, n) => {
+      if (pass === 1 && symbols.has(name)) twice.add(n);
+      if (twice.has(n)) { if (pass === 2) errors.push({ line: n + 1, message: `${name} defined twice` }); return; }
+      symbols.set(name, value);
+    };
     const emit = bytes => {
       if (!block || block.addr + block.bytes.length !== pc) { block = { addr: pc, bytes: [] }; blocks.push(block); }
       for (const b of bytes) block.bytes.push(b & 0xff);
@@ -155,16 +162,12 @@ export function assemble(source) {
         const mm = /^(\.?[A-Za-z]+)\s*(.*)$/.exec(s);
         const mnem = mm ? mm[1].toUpperCase().replace(/^\./, '') : '';
         const args = mm ? mm[2].trim() : '';
-        if (label && mnem !== 'EQU') {
-          if (pass === 1 && symbols.has(label)) throw new AsmError(`${label} defined twice`);
-          symbols.set(label, pc);
-        }
+        if (label && mnem !== 'EQU') define(label, pc, n);
         if (!s) { listing.push({ line: n + 1, addr: start, bytes, text }); continue; }
         switch (mnem) {
           case 'EQU':
             if (!label) throw new AsmError('EQU needs a name');
-            if (pass === 1 && symbols.has(label)) throw new AsmError(`${label} defined twice`);
-            symbols.set(label, evaluate(args, lookup, pc) & 0xffff);
+            define(label, evaluate(args, lookup, pc) & 0xffff, n);
             break;
           case 'ORG': // a label on an ORG line gets the new address, as in TASM
             pc = evaluate(args, lookup, pc) & 0xffff;
