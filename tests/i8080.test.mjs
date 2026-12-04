@@ -166,6 +166,25 @@ test('DAD, XCHG, XTHL, SHLD and LHLD', () => {
   assert.equal(n.cpu.hl, 0xae29);
 });
 
+test('XTHL writes H to SP+1 first and L to SP second, as PUSH does', () => {
+  // The order of the two bus writes matters to a device mapped at the stack and to bus traces;
+  // the 8080 writes the high byte in M4 and the low byte in M5.
+  const m = machine([0xe3]);
+  m.cpu.sp = 0x10ad;
+  m.cpu.hl = 0x0b3c;
+  m.mem[0x10ad] = 0xf0;
+  m.mem[0x10ae] = 0x0d;
+  const writes = [];
+  const write = m.cpu.bus.write;
+  m.cpu.bus.write = (a, v) => { writes.push([a, v]); write(a, v); };
+  assert.equal(m.cpu.step(), 18);
+  assert.deepEqual(writes, [[0x10ae, 0x0b], [0x10ad, 0x3c]]);
+  assert.equal(m.cpu.hl, 0x0df0);
+  assert.equal(m.cpu.sp, 0x10ad);
+  assert.equal(m.cpu.pc, 0x0101);
+  assert.deepEqual([m.mem[0x10ad], m.mem[0x10ae]], [0x3c, 0x0b]);
+});
+
 test('CALL, RET, conditional jumps and RST use the stack', () => {
   // 0100 CALL 0108 / 0103 HLT ... 0108 MVI A,55 / RET
   const { cpu, mem } = machine([0xcd, 0x08, 0x01, 0x76, 0, 0, 0, 0, 0x3e, 0x55, 0xc9]);

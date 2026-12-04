@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CPU cores: XTHL on the 8080 and EX (SP),HL, EX (SP),IX and EX (SP),IY on the Z80 wrote the two bytes to the stack in the wrong order, the low byte to SP first and the high byte to SP+1 second. The real processors write the high byte first, as PUSH does. The memory, the registers and the timing were already right, so what a program sees is unchanged; only a device mapped at the stack address or a trace of the bus could tell the difference. Found by comparing the bus activity with an independently written 8080 core.
+
 ## 1.2.1 – 2026-12-02
 
 - Wumpus, 0.3.0 for the PMI-80 and 0.2.0 for the Savia-84 and the Stone 1: the texts are packed at five bits per character and unpacked into the window of the display as they scroll. What is shown and how long is the same. The PMI-80 version is 933 bytes instead of 970 and has the Wolf2026 signature again; the Savia-84 and Stone 1 versions are 1191 bytes to enter instead of 1298.

@@ -558,9 +558,11 @@ export class Z80 {
             this.memptr = (port + 1) & 0xffff;
             return 11;
           }
-          case 4: { // EX (SP),HL
+          case 4: { // EX (SP),HL; writes the high byte to SP+1 first, then the low byte to SP
             const v = this.read16(this.sp);
-            this.write16(this.sp, this.getIdx(m));
+            const r = this.getIdx(m);
+            this.bus.write((this.sp + 1) & 0xffff, r >> 8);
+            this.bus.write(this.sp, r & 0xff);
             this.setIdx(m, v);
             this.memptr = v;
             return 19;

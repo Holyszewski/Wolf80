@@ -396,9 +396,10 @@ export class I8080 {
             return 10;
           case 0xd3: this.bus.output(this.fetch8(), this.a); return 10; // OUT
           case 0xdb: this.a = this.bus.input(this.fetch8()) & 0xff; return 10; // IN
-          case 0xe3: { // XTHL
+          case 0xe3: { // XTHL; writes H to SP+1 first, then L to SP, as PUSH does
             const v = this.read16(this.sp);
-            this.write16(this.sp, this.hl);
+            this.bus.write((this.sp + 1) & 0xffff, this.h);
+            this.bus.write(this.sp, this.l);
             this.hl = v;
             return 18;
           }

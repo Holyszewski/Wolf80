@@ -213,6 +213,28 @@ test('interrupt mode 2 and mode 0 with RST 38h from the bus', () => {
   assert.equal(n.cpu.pc, 0x0038);
 });
 
+test('EX (SP),HL, EX (SP),IX and EX (SP),IY write the high byte to SP+1 first', () => {
+  // The order of the two bus writes matters to a device mapped at the stack and to bus traces;
+  // the Z80 writes the high byte to SP+1 and then the low byte to SP, as PUSH does.
+  for (const [bytes, reg, states] of [[[0xe3], 'hl', 19], [[0xdd, 0xe3], 'ix', 23], [[0xfd, 0xe3], 'iy', 23]]) {
+    const m = machine(bytes);
+    m.cpu.sp = 0x10ad;
+    m.cpu[reg] = 0x0b3c;
+    m.mem[0x10ad] = 0xf0;
+    m.mem[0x10ae] = 0x0d;
+    const writes = [];
+    const write = m.cpu.bus.write;
+    m.cpu.bus.write = (a, v) => { writes.push([a, v]); write(a, v); };
+    assert.equal(m.cpu.step(), states, reg);
+    assert.deepEqual(writes, [[0x10ae, 0x0b], [0x10ad, 0x3c]], reg);
+    assert.equal(m.cpu[reg], 0x0df0, reg);
+    assert.equal(m.cpu.memptr, 0x0df0, reg);
+    assert.equal(m.cpu.sp, 0x10ad, reg);
+    assert.equal(m.cpu.pc, 0x0100 + bytes.length, reg);
+    assert.deepEqual([m.mem[0x10ad], m.mem[0x10ae]], [0x3c, 0x0b], reg);
+  }
+});
+
 test('HALT waits for an interrupt and NMI keeps IFF2', () => {
   const m = machine([0xfb, 0x76]); // EI, HALT
   m.cpu.step(); m.cpu.step();
