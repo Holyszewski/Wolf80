@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.2 – 2026-12-04
+
 - CPU cores: XTHL on the 8080 and EX (SP),HL, EX (SP),IX and EX (SP),IY on the Z80 wrote the two bytes to the stack in the wrong order, the low byte to SP first and the high byte to SP+1 second. The real processors write the high byte first, as PUSH does. The memory, the registers and the timing were already right, so what a program sees is unchanged; only a device mapped at the stack address or a trace of the bus could tell the difference. Found by comparing the bus activity with an independently written 8080 core.
 
 ## 1.2.1 – 2026-12-02
